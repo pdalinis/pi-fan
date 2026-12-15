@@ -12,7 +12,7 @@
     "node": ">=22.19.0"
   },
   "keywords": ["pi-package", "pi-extension", "pi-coding-agent", "subagents", "parallel-agents", "local-llm", "codebase-research", "terminal-ui"],
-  "files": ["index.js", "README.md", "CHANGELOG.md", "LICENSE"],
+  "files": ["index.js", "README.md", "CHANGELOG.md", "LICENSE", "docs/images/fan-dashboard.png"],
   "scripts": {
     "test": "node --check index.js && python3 -m unittest discover -s test"
   },

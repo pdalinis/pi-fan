@@ -2,6 +2,10 @@
 
 pi-fan is a Pi coding agent extension for parallel, read-only codebase research with local or hosted language models. Ask [Pi](https://pi.dev) a question that spans several parts of a project. The orchestrator divides it into read-only investigations, dispatches workers, and combines their findings into one answer. Each worker has a fresh conversation and sees its assignment, the request, and the built-in read-only tools enabled in the parent session. Your Pi chat history, skills, and MCP tools stay out of worker prompts.
 
+![Pi dashboard showing the CLI investigation complete, tests and documentation running, and packaging queued](docs/images/fan-dashboard.png)
+
+*Four assignments, two parallel slots. Tests and documentation are running. Packaging starts as soon as either slot opens. Captured in Pi using a simulated model provider.*
+
 ## Install
 
 Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. Install from GitHub with the following command.
@@ -32,6 +36,22 @@ Two workers start immediately. Each free slot takes the next queued assignment. 
 | `/fan-finish` | Stop active investigations, skip queued assignments, and summarize available findings. |
 
 The dashboard shows the request, current tool activity, queue, and completed assignments. When it closes, the answer stays in the conversation. Use Pi’s expand-output key (Ctrl+O by default) for per-worker assignments, models, token counts, queue time, time to first output, tool time, and recovery details.
+
+## How fan-out works
+
+```mermaid
+flowchart LR
+    Q["Your question"] --> P["Orchestrator plans assignments"]
+    P --> W1["Trace the CLI"]
+    P --> W2["Find relevant tests"]
+    P --> W3["Check the docs"]
+    W1 --> R["Orchestrator reviews findings"]
+    W2 --> R
+    W3 --> R
+    R --> A["One answer in Pi"]
+```
+
+Each branch is an independent assignment. The parallel limit controls how many branches run at once. If the review identifies missing evidence, the orchestrator can send a focused follow-up to the worker responsible.
 
 ## Models and context
 

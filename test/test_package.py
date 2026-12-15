@@ -73,11 +73,12 @@ class PackageTest(unittest.TestCase):
             with tarfile.open(archive) as package:
                 self.assertEqual(set(package.getnames()), {
                     "package/" + name for name in
-                    ("index.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md")
+                    ("index.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
                 })
                 (work / "package").mkdir()
                 for member in package.getmembers():
                     self.assertTrue(member.isfile(), member.name)
+                    (work / member.name).parent.mkdir(parents=True, exist_ok=True)
                     (work / member.name).write_bytes(package.extractfile(member).read())
             subprocess.run(["pi", "install", "./package"], cwd=work, env=env,
                            check=True, capture_output=True, timeout=30)
