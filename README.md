@@ -11,7 +11,7 @@ pi-fan is a Pi coding agent extension for parallel, read-only codebase research 
 Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. Install from GitHub with the following command.
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan
+pi install git:github.com/pdalinis/pi-fan@v0.1.0
 ```
 
 To try a local checkout, run `pi -e ./index.js` from its root. Use `/reload` in an existing Pi session after installing or updating.
