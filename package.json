@@ -1,0 +1,27 @@
+{
+  "name": "pi-fan",
+  "version": "0.1.0",
+  "description": "Run parallel, read-only investigations in Pi with configurable worker models and a live terminal dashboard.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pdalinis/pi-fan.git"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "keywords": ["pi-package", "pi-extension", "pi-coding-agent", "subagents", "parallel-agents", "local-llm", "codebase-research", "terminal-ui"],
+  "files": ["index.js", "README.md", "CHANGELOG.md", "LICENSE"],
+  "scripts": {
+    "test": "node --check index.js && python3 -m unittest discover -s test"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "pi": {
+    "extensions": ["./index.js"]
+  }
+}
