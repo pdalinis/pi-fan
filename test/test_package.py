@@ -22,9 +22,145 @@ class FixtureProvider(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         tools = {item["function"]["name"] for item in body.get("tools", [])}
-        if "submit_plan" in tools:
+        messages = body["messages"]
+        user_content = next(m["content"] for m in messages if m["role"] == "user")
+        user_text = user_content if isinstance(user_content, str) else user_content[0]["text"]
+        prompt = str(messages)
+        # Exercise actual Pi read-tool results before allowing a replacement.
+        if "Review this failed worker attempt" in messages[0]["content"]:
+            answer = "Use the documented value from the captured settings excerpt."
+        elif "Reformat the previous patch answer" in messages[0]["content"]:
+            assert tools == {"submit_patch_proposal"}
+            if "wrong proposal shape" in user_text:
+                answer = '{"operation":"append"}'
+            else:
+                self.send_tool(body, "submit_patch_proposal", {"rationale": "Update the value", "edits": [
+                    {"op": "replace", "path": "example.txt", "oldText": "other", "newText": "pending"}
+                ]}, 0)
+                return
+        elif "Prepare a concise handoff" in messages[0]["content"]:
+            data = json.loads(user_text)
+            assert len(data["findings"]) == 2 and "+pending" in data["diff"]
+            answer = "Inspect both proposed marker values."
+        elif "Inspect the supplied handoff" in messages[0]["content"]:
+            data = json.loads(user_text)
+            assert data["priorStage"]["brief"] == "Inspect both proposed marker values."
+            assert "+pending" in data["priorStage"]["diff"]
+            if "Inspect proposed formatting" in prompt:
+                if tools:
+                    reads = sum(m["role"] == "tool" for m in messages)
+                    self.send_read(body, "example.txt", reads)
+                    return
+                assert "file tools disabled" in prompt
+                answer = ""
+            else:
+                answer = "The baseline contains two marker lines."
+        elif "Inspect the current checkout for your baseline assignment" in messages[0]["content"]:
+            if not any(m["role"] == "tool" for m in messages):
+                self.send_read(body, "example.txt", 0)
+                return
+            answer = "The baseline contains two marker lines."
+        elif "Propose changes for your assignment" in prompt:
+            reads = sum(m["role"] == "tool" for m in messages)
+            if "Use the documented value two" in prompt and "previousToolEvidence" not in prompt:
+                self.send_read(body, "docs/settings.md", reads)
+                return
+            if not reads:
+                self.send_read(body, "example.txt", reads)
+                return
+            secondary = "Update the other marker" in prompt
+            self.server.proposal_counts["secondary" if secondary else "primary"] += 1
+            if secondary:
+                if "Finish the second marker" in prompt:
+                    assert "Correct the second marker" in prompt and "previousProposal" in prompt
+                    value = "four"
+                else:
+                    value = "intermediate" if "Correct the second marker" in prompt else "pending"
+            else:
+                value = "two" if "Use the documented value" in prompt else "three"
+            answer = json.dumps({"rationale": "Update the value", "edits": [
+                {"op": "replace", "path": "example.txt", "oldText": "other" if secondary else "one", "newText": value}
+            ]})
+            if "exhausted review" in user_text and "previousProposal" not in user_text and "Keep your original assignment" not in user_text:
+                answer = "wrong proposal shape"
+            elif value == "four":
+                assert "submit_patch_proposal" in tools
+                self.send_tool(body, "submit_patch_proposal", json.loads(answer), reads)
+                return
+            elif value == "pending":
+                answer = "I've read example.txt. Replace other with pending."
+            else:
+                answer = "I've read the file.\n" + answer
+        elif "submit_patch_review" in tools and "exhausted review" in prompt:
+            self.send_tool(body, "submit_patch_review", {
+                "summary": "The marker needs a correction.",
+                "revisions": [{"worker": 1, "instruction": "Fix the remaining marker mismatch."}]
+            }, 0)
+            return
+        elif "submit_patch_review" in tools and "unformatted verdict" in prompt:
+            answer = "Looks fine."
+        elif "Review the combined patch" in prompt:
+            assert "The baseline contains two marker lines." in prompt
+            review = json.loads(user_text)
+            assert review["workers"][3]["assignment"] == "Inspect proposed formatting"
+            assert "Empty model response" in review["workers"][3]["reviewGap"]
+            changes = [{"worker": 1, "instruction": "Use the documented value two"}] if "+three" in prompt else []
+            if not changes and "+pending" in prompt:
+                changes = [{"worker": 2, "instruction": "Correct the second marker"}]
+            if "+intermediate" in review["diff"]:
+                changes = [{"worker": 2, "instruction": "Finish the second marker"}]
+            verdict = {"summary": "Reviewed the proposed value.", "revisions": changes}
+            assert "submit_patch_review" in tools
+            if changes and "+three" in prompt:
+                answer = json.dumps(verdict)
+            elif "Previous review format error" in prompt or changes:
+                self.send_tool(body, "submit_patch_review", verdict, 0)
+                return
+            else:
+                answer = "I reviewed the patch."
+        elif "blocked stage fixture" in prompt:
+            if "submit_plan" in tools:
+                answer = json.dumps({"mode": "research", "tasks": [
+                    {"label": "Decide", "task": "Resolve missing prerequisite", "stage": 1},
+                    {"label": "Use decision", "task": "Use the decision", "stage": 2}
+                ]})
+            else:
+                answer = ""
+        elif "equal contents" in prompt:
+            if "submit_plan" in tools:
+                answer = json.dumps({"mode": "research", "tasks": [{"label": "Docs", "task": "Check files with equal contents"}]})
+            elif "request_followups" in tools:
+                answer = "Three distinct files inspected."
+            else:
+                reads = sum(m["role"] == "tool" for m in messages)
+                if reads < 3:
+                    self.send_read(body, f"docs/same{reads}.md", reads)
+                    return
+                answer = "Contents match."
+        elif "two distinct loops" in prompt and "submit_plan" in tools:
+            answer = json.dumps({"mode": "research", "tasks": [{"label": "CLI tests", "task": "Investigate two distinct loops"}]})
+        elif "two distinct loops" in prompt and "request_followups" in tools:
+            valid = all(value in prompt for value in ["partialEvidence", "docs/settings.md", "Expected value: two"])
+            answer = "Partial file evidence retained." if valid else "Partial evidence missing."
+        elif "two distinct loops" in prompt:
+            reads = sum(m["role"] == "tool" for m in messages)
+            path = "docs/settings.md" if "recoveryInstructions" in prompt else "docs"
+            if path == "docs/settings.md" and ("readEvidence" not in prompt or "failed" not in prompt):
+                raise AssertionError("Missing tool history on retry")
+            self.send_read(body, path, reads)
+            return
+        elif "submit_plan" in tools and ("unformatted verdict" in prompt or "exhausted review" in prompt):
+            answer = json.dumps({"mode": "patch", "tasks": [{"label": "Example", "task": "Update the first marker"}]})
+        elif "submit_plan" in tools and "update the example value" in prompt:
+            answer = json.dumps({"mode": "patch", "tasks": [
+                {"label": "Example", "task": "Update the first marker", "stage": 1, "stageName": "Propose"},
+                {"label": "Other", "task": "Update the other marker", "stage": 1},
+                {"label": "Explore", "task": "Inspect proposed values", "deliverable": "findings", "stage": 2, "stageName": "Inspect"},
+                {"label": "Check", "task": "Inspect proposed formatting", "deliverable": "findings", "stage": 2},
+            ]})
+        elif "submit_plan" in tools:
             answer = json.dumps([
-                {"label": name, "task": f"Inspect {name}"}
+                {"label": name, "task": f"Inspect {name}", "category": "docs" if name == "Docs" else "general"}
                 for name in ("CLI", "Tests", "Docs")
             ])
         elif "request_followups" in tools:
@@ -45,13 +181,29 @@ class FixtureProvider(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         for delta, finish in [({"role": "assistant", "content": answer}, None), ({}, "stop")]:
-            chunk = {
-                "id": "fixture", "object": "chat.completion.chunk", "created": 0,
-                "model": body["model"],
-                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
-            }
-            self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+            self.send_chunk(body, delta, finish)
         self.wfile.write(b"data: [DONE]\n\n")
+
+    def send_read(self, body, path, sequence):
+        self.send_tool(body, "read", {"path": path}, sequence)
+
+    def send_tool(self, body, name, arguments, sequence):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        call = {"index": 0, "id": f"{name}-{sequence}", "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)}}
+        self.send_chunk(body, {"role": "assistant", "tool_calls": [call]}, None)
+        self.send_chunk(body, {}, "tool_calls")
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def send_chunk(self, body, delta, finish):
+        chunk = {
+            "id": "fixture", "object": "chat.completion.chunk", "created": 0,
+            "model": body["model"],
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+        }
+        self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
 
 
 class PackageTest(unittest.TestCase):
@@ -73,7 +225,7 @@ class PackageTest(unittest.TestCase):
             with tarfile.open(archive) as package:
                 self.assertEqual(set(package.getnames()), {
                     "package/" + name for name in
-                    ("index.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
+                    ("index.js", "patches.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
                 })
                 (work / "package").mkdir()
                 for member in package.getmembers():
@@ -84,6 +236,7 @@ class PackageTest(unittest.TestCase):
                            check=True, capture_output=True, timeout=30)
 
             with ThreadingHTTPServer(("127.0.0.1", 0), FixtureProvider) as server:
+                server.proposal_counts = {"primary": 0, "secondary": 0}
                 server.lock = threading.Lock()
                 server.active = server.peak = 0
                 server.overlap = threading.Event()
@@ -92,10 +245,11 @@ class PackageTest(unittest.TestCase):
                     (profile / "models.json").write_text(json.dumps({"providers": {"fixture": {
                         "baseUrl": f"http://127.0.0.1:{server.server_port}/v1",
                         "api": "openai-completions", "apiKey": "test",
-                        "models": [{"id": "worker"}],
+                        "models": [{"id": "worker"}, {"id": "writer"}],
                     }}}))
                     self.check_run(work, env)
                     self.assertEqual(server.peak, 2)
+                    self.assertEqual(server.proposal_counts, {"primary": 7, "secondary": 3})
                 finally:
                     server.shutdown()
 
@@ -112,12 +266,18 @@ class PackageTest(unittest.TestCase):
 
             threading.Thread(target=read_events, daemon=True).start()
 
-            def rpc(command, **fields):
+            def rpc(command, selections=(), **fields):
+                choices = iter(selections)
                 proc.stdin.write(json.dumps({"type": command, **fields}) + "\n")
                 proc.stdin.flush()
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline:
                     event = events.get(timeout=max(0.01, deadline - time.monotonic()))
+                    if event.get("method") == "select":
+                        value = next(choices)
+                        self.assertIn(value, event["options"])
+                        proc.stdin.write(json.dumps({"type": "extension_ui_response", "id": event["id"], "value": value}) + "\n")
+                        proc.stdin.flush()
                     if event.get("command") == command:
                         self.assertTrue(event["success"], event)
                         return event.get("data")
@@ -128,11 +288,85 @@ class PackageTest(unittest.TestCase):
                 self.assertTrue({"fan", "fd", "fan-models", "fan-workers", "fan-parallel", "fan-finish"} <= commands)
                 rpc("prompt", message="/fan-workers 3")
                 rpc("prompt", message="/fan-parallel 2")
+                rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
                 rpc("prompt", message="/fan inspect this project")
                 result = rpc("get_messages")["messages"][-1]
                 self.assertEqual(result["customType"], "fan-answer")
                 self.assertIn("Combined all three reports.", result["content"])
+                self.assertEqual([w["model"] for w in result["details"]["workers"]],
+                                 ["fixture/worker", "fixture/worker", "fixture/writer"])
+                self.assertEqual(result["details"]["workers"][-1]["category"], "docs")
+                rpc("prompt", message="/fan-models", selections=["docs · fixture/writer", "Use worker default", "Done"])
+                rpc("prompt", message="/fan inspect this project")
+                reset = rpc("get_messages")["messages"][-1]
+                self.assertEqual(reset["details"]["workers"][-1]["model"], "fixture/worker")
                 self.assertEqual([w["status"] for w in result["details"]["workers"]], ["Done"] * 3)
+                self.assertTrue({"fan-apply"} <= commands)
+                (work / "docs").mkdir()
+                (work / "docs/settings.md").write_text("Expected value: two")
+                source = work / "example.txt"
+                source.write_text("one\nother\n")
+                rpc("prompt", message="/fan-workers 4")
+                rpc("prompt", message="/fan update the example value")
+                preview = rpc("get_messages")["messages"][-1]
+                self.assertEqual([(s["name"], s["status"]) for s in preview["details"]["stages"]],
+                                 [("Propose", "Done"), ("Inspect", "Done")])
+                self.assertIn("2/2 stages complete", preview["details"]["summary"])
+                self.assertEqual([w["stage"] for w in preview["details"]["workers"]], [1, 1, 2, 2])
+                explorer = preview["details"]["workers"][2]
+                self.assertEqual(explorer["status"], "Done")
+                self.assertNotIn("retry", explorer)
+                stalled = preview["details"]["workers"][3]
+                self.assertEqual(stalled["status"], "Failed")
+                self.assertIn("file tools disabled", stalled["retry"]["guidance"])
+                self.assertIn("3 follow-ups", preview["details"]["summary"])
+                self.assertIn("1 failed", preview["details"]["summary"])
+                self.assertIn("Repeated identical tool call and result across three turns: Reading docs/settings.md", preview["content"])
+                self.assertIn("retry succeeded", preview["content"])
+                self.assertIn("return only your assigned patch proposal", preview["content"])
+                self.assertEqual(preview["details"]["workers"][0]["retry"]["repeatedCall"]["excerpt"], "Expected value: two")
+                self.assertIn("+two", preview["content"])
+                self.assertIn("/fan-apply", preview["content"])
+                self.assertEqual(source.read_text(), "one\nother\n")
+                rpc("prompt", message="/fan-apply")
+                self.assertEqual(source.read_text(), "two\nfour\n")
+                rpc("prompt", message="/fan-workers 2")
+                rpc("prompt", message="/fan blocked stage fixture")
+                blocked = rpc("get_messages")["messages"][-1]["details"]
+                self.assertEqual([w["status"] for w in blocked["workers"]], ["Failed", "Skipped"])
+                self.assertEqual([stage["status"] for stage in blocked["stages"]], ["Failed", "Skipped"])
+                self.assertNotIn("duration", blocked["workers"][1])
+                rpc("prompt", message="/fan-workers 1")
+                source.write_text("one\nother\n")
+                rpc("prompt", message="/fan update marker with unformatted verdict")
+                rejected = rpc("get_messages")["messages"][-1]["content"]
+                self.assertIn("Unreviewed patch", rejected)
+                self.assertIn("+three", rejected)
+                self.assertNotIn("Use /fan-apply", rejected)
+                rpc("prompt", message="/fan-apply")
+                self.assertEqual(source.read_text(), "one\nother\n")
+                rpc("prompt", message="/fan update the marker with exhausted review")
+                exhausted = rpc("get_messages")["messages"][-1]
+                self.assertIn("Keep your original assignment", exhausted["details"]["workers"][0]["retry"]["guidance"])
+                self.assertIn("2 follow-ups", exhausted["details"]["summary"])
+                self.assertIn("Unapproved patch", exhausted["content"])
+                self.assertIn("+three", exhausted["content"])
+                self.assertIn("Fix the remaining marker mismatch", exhausted["content"])
+                rpc("prompt", message="/fan-apply")
+                self.assertEqual(source.read_text(), "one\nother\n")
+                rpc("prompt", message="/fan investigate two distinct loops")
+                partial = rpc("get_messages")["messages"][-1]
+                self.assertIn("Partial file evidence retained.", partial["content"])
+                self.assertIn("retry stopped", partial["content"])
+                self.assertIn("Final error:", partial["content"])
+                self.assertIn("1 partial", partial["details"]["summary"])
+                self.assertEqual(partial["details"]["workers"][0]["status"], "Partial")
+                for i in range(3):
+                    (work / f"docs/same{i}.md").write_text("Identical text")
+                rpc("prompt", message="/fan inspect files with equal contents")
+                different = rpc("get_messages")["messages"][-1]["details"]["workers"][0]
+                self.assertEqual(different["status"], "Done")
+                self.assertNotIn("retry", different)
             finally:
                 proc.terminate()
                 try:

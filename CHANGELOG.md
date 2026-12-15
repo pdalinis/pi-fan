@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0]
+
+- `/fan` can organize work into ordered stages and pass findings and a checked diff to the next workers. The live dashboard shows the active stage, queued assignments, and waiting dependencies. Expanded run details retain each handoff.
+- Implementation requests produce a reviewed patch preview. Use `/fan-apply` to apply it. Workers can submit edits through a structured proposal tool. The parent checks file ownership, conflicting edits, and stale snapshots, and can send corrections to the responsible author.
+- Model overrides now follow task categories such as code, tests, and docs. Unassigned categories use the worker default.
+- A final reviewer caught in a repeated-read loop retries with the checked diff and file tools disabled. If the check remains unfinished, the orchestrator receives it for final review.
+
 ## [0.1.0]
 
 - Run concurrent read-only investigations with configurable team size, model assignments, and parallelism.

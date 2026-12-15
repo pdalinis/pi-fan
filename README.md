@@ -1,10 +1,10 @@
 # pi-fan — parallel subagents for the Pi coding agent
 
-pi-fan is a Pi coding agent extension for parallel, read-only codebase research with local or hosted language models. Ask [Pi](https://pi.dev) a question that spans several parts of a project. The orchestrator divides it into read-only investigations, dispatches workers, and combines their findings into one answer. Each worker has a fresh conversation and sees its assignment, the request, and the built-in read-only tools enabled in the parent session. Your Pi chat history, skills, and MCP tools stay out of worker prompts.
+pi-fan lets you use one `/fan` request to investigate a project or prepare a code change in Pi. The orchestrator splits the work across local or hosted models. Independent assignments run together. When the next assignment needs a decision or a diff, it waits for the previous stage’s handoff. Research ends with an answer in Pi. Implementation ends with a reviewed patch you can inspect and apply.
 
-![Pi dashboard showing the CLI investigation complete, tests and documentation running, and packaging queued](docs/images/fan-dashboard.png)
+![Detailed Pi dashboard at stage 2 of 3. CLI and help and CLI tests are active, the README worker is queued, and Verify is waiting for Implement.](docs/images/fan-dashboard.png)
 
-*Four assignments, two parallel slots. Tests and documentation are running. Packaging starts as soon as either slot opens. Captured in Pi using a simulated model provider.*
+*Captured in Pi with a simulated provider and two parallel slots. The README worker can start as soon as a slot opens. The review worker waits for the whole implementation stage and receives its checked diff.*
 
 ## Install
 
@@ -14,7 +14,7 @@ Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0
 pi install npm:@pdalinis/pi-fan
 ```
 
-To install the tagged GitHub release, run `pi install git:github.com/pdalinis/pi-fan@v0.1.0`. To try a local checkout, run `pi -e ./index.js` from its root. Use `/reload` in an existing Pi session after installing or updating.
+To install the tagged GitHub release, run `pi install git:github.com/pdalinis/pi-fan@v0.2.0`. To load a local checkout, run `pi --no-extensions -e ./index.js` from its root. Use `/reload` in an existing Pi session after installing or updating.
 
 ## Try it
 
@@ -24,42 +24,65 @@ To install the tagged GitHub release, run `pi install git:github.com/pdalinis/pi
 /fan Where would we add a CLI option, document it, and test it?
 ```
 
-Two workers start immediately. Each free slot takes the next queued assignment. Use a self-contained request so workers have the background they need.
+Up to two workers run at once. Each free slot takes the next queued assignment in the active stage. Use a self-contained request so workers have the background they need.
 
 | Command | Purpose |
 | --- | --- |
-| `/fan <request>` | Launch an investigation. |
-| `/fan-models` | Choose an orchestrator, a default worker model, and optional overrides for numbered workers. Both roles initially inherit the current Pi model. |
-| `/fan-workers [auto or count]` | Show or set the total team size. The default is `auto`. A fixed count of one skips the planning call. |
+| `/fan <request>` | Ask a question for findings, or request an implementation for a reviewed diff. |
+| `/fan-models` | Choose an orchestrator, a default worker model, and optional overrides by task category. Both roles initially inherit the current Pi model. |
+| `/fan-workers [auto or count]` | Show or set the total team size. The default is `auto`. The orchestrator chooses the deliverable during planning, including for one-worker runs. |
 | `/fan-parallel [count]` | Show or set the maximum simultaneous workers. The default is three. |
 | `/fd` | Toggle the detailed live dashboard and remember the view. |
+| `/fan-apply` | Apply the latest reviewed diff on the current session branch. |
 | `/fan-finish` | Stop active investigations, skip queued assignments, and summarize available findings. |
 
 The dashboard shows the request, current tool activity, queue, and completed assignments. When it closes, the answer stays in the conversation. Use Pi’s expand-output key (Ctrl+O by default) for per-worker assignments, models, token counts, queue time, time to first output, tool time, and recovery details.
 
+## Propose changes
+
+Use the same command for research and implementation. For example, `/fan Where would we add --jobs?` asks for findings. `/fan Add --jobs and update the CLI docs and tests` asks for a patch preview. Workers read existing files and submit exact replacements or new text files through a structured proposal tool. The tool returns edits to the parent for review. Workers that respond in text can also submit the same JSON format. The parent combines independent edits, checks for stale or overlapping replacements, and reviews the combined diff for consistency. When the planner knows which files need edits, each file has one author. If assignments name the same edit target, one worker receives the combined requirements and the others report relevant baseline findings. All workers can read those files for context. The parent checks every proposal for misplaced or conflicting edits before asking the affected workers to resubmit. A patch author can receive up to two corrections. Each resubmission includes the complete proposal. If the final review still requests changes after that limit, Pi displays the checked diff and outstanding issues for inspection.
+
+Inspect the diff in Pi. Type `/fan-apply` to apply that exact preview. Git must be installed. Applying replacements requires the parent’s edit tool to be enabled, and creating files requires its write tool. The command checks the file snapshots again before applying. Run project tests after applying. A preview is held in memory on its originating branch until applied, superseded by another patch run, or reloaded. Early finish returns available findings without approving a partial patch.
+
 ## How fan-out works
 
 ```mermaid
-flowchart LR
-    Q["Your question"] --> P["Orchestrator plans assignments"]
-    P --> W1["Trace the CLI"]
-    P --> W2["Find relevant tests"]
-    P --> W3["Check the docs"]
-    W1 --> R["Orchestrator reviews findings"]
-    W2 --> R
-    W3 --> R
-    R --> A["One answer in Pi"]
+flowchart TD
+    Q["/fan Add --json to count-lines.js"] --> D["1 · Discover the CLI contract"]
+    D --> H["Handoff: numeric lines field, zero for empty input"]
+    subgraph S["2 · Implement · two parallel slots"]
+        C["CLI and help"]
+        T["CLI tests"]
+        M["README example"]
+    end
+    H --> C
+    H --> T
+    H --> M
+    C --> P["Parent combines edits and checks the diff"]
+    T --> P
+    M --> P
+    P --> V["3 · Verify the proposed behavior against the diff"]
+    V --> R["Orchestrator reviews the combined patch"]
+    R -->|Correction needed| F["Responsible author revises proposal"]
+    F --> P2["Parent checks revised diff"]
+    P2 --> R
+    R -->|Approved| A["Preview in Pi"]
+    A -->|You run /fan-apply| W["Update project files"]
 ```
 
-Each branch is an independent assignment. The parallel limit controls how many branches run at once. If the review identifies missing evidence, the orchestrator can send a focused follow-up to the worker responsible.
+The orchestrator can choose ordered stages when an assignment depends on an earlier decision or proposed change. Inside each stage, workers run in parallel. Between stages, the orchestrator combines the findings into a handoff. For patch work, the parent also checks the cumulative diff against the checkout and passes it to the next stage. Later workers can inspect proposed changes while their file tools still read the original files. If a prerequisite stage fails, downstream assignments are skipped. A final findings worker that loops while reviewing a checked diff retries from the diff and captured evidence with file tools disabled. If that review still fails, the orchestrator receives the unfinished check with the complete diff for its approval decision.
+
+For example, try `/fan First agree on a JSON output format, then propose implementation and test changes in parallel, then inspect the combined diff for compatibility.` The compact dashboard shows the active stage and what comes next. Type `/fd` for the stage sequence, waiting dependencies, and a handoff excerpt. Expand the final answer’s worker details to read the handoffs and see workers grouped by stage.
+
+The worker count covers the whole plan. The parallel limit controls how many branches run at once. If the review identifies missing evidence, the orchestrator can send a focused follow-up to the worker responsible.
 
 ## Models and context
 
-Workers share the project directory. Each configured model provider receives the request and any project content its worker reads. Select local provider models with `/fan-models` to run inference locally.
+Each worker starts a fresh conversation with its assignment, the request, and the enabled built-in read-only tools. Later stages also receive the handoff. Workers share the project directory. Each configured model provider receives the request and any project content its worker reads. Select local provider models with `/fan-models` to run inference locally.
 
-The planner sees the worker slots’ models, context windows, output limits, and tools. Worker rows distinguish cumulative tokens from the most recent prompt size. Estimates are labeled. At an estimated 80% of capacity, pi-fan shortens text tool history, prioritizing recent excerpts. A smaller context limit reported by a provider during overflow recovery informs later planning until the extension reloads.
+The planner classifies each assignment as code, docs, tests, review, research, debugging, tooling, or general. A category can occur more than once in a plan. Unassigned categories and unclassified tasks use the worker default. Numbered overrides from previous versions are ignored. The planner sees the models, context windows, output limits, and tools available to each category. Worker rows distinguish cumulative tokens from the most recent prompt size. Estimates are labeled. At an estimated 80% of capacity, pi-fan shortens text tool history, prioritizing recent excerpts. A smaller context limit reported by a provider during overflow recovery informs later planning until the extension reloads.
 
-After a worker failure, the orchestrator can revise the assignment and restart it. Temporary provider errors retry after two seconds. Repeated identical tool calls across three consecutive turns trigger a strategy change. During synthesis, the orchestrator can request a focused follow-up for missing evidence. Each worker has one shared retry or follow-up allowance. The answer can include partial findings and names unfinished assignments when you finish early.
+After a worker failure, the orchestrator can revise the assignment and restart it. Temporary provider errors retry after two seconds. Repeated identical tool calls across three consecutive turns trigger a strategy change. During synthesis, the orchestrator can request a focused follow-up for missing evidence. Each worker has one failure retry. Research workers can also receive one follow-up for missing evidence. The orchestrator receives a bounded history of successful reads, failed paths, and excerpts. A repeated-read retry also receives the exact arguments that triggered the loop. If a research retry stalls after gathering evidence, synthesis can use those excerpts and mark the assignment partial. The answer shows the original error, correction, and retry outcome. The answer can include partial findings and names unfinished assignments when you finish early.
 
 Settings are shared across projects using the same Pi profile. By default they live in `~/.pi/agent/pi-fan/settings.sqlite`. On upgrade, pi-fan imports settings from the current session branch if the profile has no saved preferences.
 
