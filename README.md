@@ -1,4 +1,4 @@
-# pi-fan — parallel subagents for the Pi coding agent
+# pi-fan — parallel subagents for codebase research and reviewed patches in Pi
 
 pi-fan lets you use one `/fan` request to investigate a project or prepare a code change in Pi. The orchestrator splits the work across local or hosted models. Independent assignments run together. When the next assignment needs a decision or a diff, it waits for the previous stage’s handoff. Research ends with an answer in Pi. Implementation ends with a reviewed patch you can inspect and apply.
 
@@ -8,13 +8,19 @@ pi-fan lets you use one `/fan` request to investigate a project or prepare a cod
 
 ## Install
 
-Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. Install the public npm package with Pi.
+Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. To install v0.3.0 from GitHub, run:
+
+```sh
+pi install git:github.com/pdalinis/pi-fan@v0.3.0
+```
+
+To install the version currently published on npm, run:
 
 ```sh
 pi install npm:@pdalinis/pi-fan
 ```
 
-To install the tagged GitHub release, run `pi install git:github.com/pdalinis/pi-fan@v0.2.0`. To load a local checkout, run `pi --no-extensions -e ./index.js` from its root. Use `/reload` in an existing Pi session after installing or updating.
+To load a local checkout, run `pi --no-extensions -e ./index.js` from its root. Use `/reload` in an existing Pi session after installing or updating.
 
 ## Try it
 
@@ -29,8 +35,8 @@ Up to two workers run at once. Each free slot takes the next queued assignment i
 | Command | Purpose |
 | --- | --- |
 | `/fan <request>` | Ask a question for findings, or request an implementation for a reviewed diff. |
-| `/fan-models` | Choose an orchestrator, a default worker model, and optional overrides by task category. Both roles initially inherit the current Pi model. |
-| `/fan-workers [auto or count]` | Show or set the total team size. The default is `auto`. The orchestrator chooses the deliverable during planning, including for one-worker runs. |
+| `/fan-models` | Choose models for planning, workers, escalation, and final patch review. Override worker models by task category. |
+| `/fan-workers [auto or count]` | Show or set the total team size. The default is `auto`. In auto mode the orchestrator chooses the number of assignments. |
 | `/fan-parallel [count]` | Show or set the maximum simultaneous workers. The default is three. |
 | `/fd` | Toggle the detailed live dashboard and remember the view. |
 | `/fan-apply` | Apply the latest reviewed diff on the current session branch. |
@@ -62,7 +68,7 @@ flowchart TD
     T --> P
     M --> P
     P --> V["3 · Verify the proposed behavior against the diff"]
-    V --> R["Orchestrator reviews the combined patch"]
+    V --> R["Final patch reviewer checks the combined diff"]
     R -->|Correction needed| F["Responsible author revises proposal"]
     F --> P2["Parent checks revised diff"]
     P2 --> R
@@ -70,7 +76,7 @@ flowchart TD
     A -->|You run /fan-apply| W["Update project files"]
 ```
 
-The orchestrator can choose ordered stages when an assignment depends on an earlier decision or proposed change. Inside each stage, workers run in parallel. Between stages, the orchestrator combines the findings into a handoff. For patch work, the parent also checks the cumulative diff against the checkout and passes it to the next stage. Later workers can inspect proposed changes while their file tools still read the original files. If a prerequisite stage fails, downstream assignments are skipped. A final findings worker that loops while reviewing a checked diff retries from the diff and captured evidence with file tools disabled. If that review still fails, the orchestrator receives the unfinished check with the complete diff for its approval decision.
+The orchestrator can choose ordered stages when an assignment depends on an earlier decision or proposed change. Inside each stage, workers run in parallel. Between stages, the orchestrator combines the findings into a handoff. For patch work, the parent also checks the cumulative diff against the checkout and passes it to the next stage. Later workers can inspect proposed changes while their file tools still read the original files. If a prerequisite stage fails, downstream assignments are skipped. A final findings worker that loops while reviewing a checked diff retries from the diff and captured evidence with file tools disabled. If that review still fails, the final patch reviewer receives the unfinished check with the combined diff.
 
 For example, try `/fan First agree on a JSON output format, then propose implementation and test changes in parallel, then inspect the combined diff for compatibility.` The compact dashboard shows the active stage and what comes next. Type `/fd` for the stage sequence, waiting dependencies, and a handoff excerpt. Expand the final answer’s worker details to read the handoffs and see workers grouped by stage.
 
@@ -78,9 +84,9 @@ The worker count covers the whole plan. The parallel limit controls how many bra
 
 ## Models and context
 
-Each worker starts a fresh conversation with its assignment, the request, and the enabled built-in read-only tools. Later stages also receive the handoff. Workers share the project directory. Each configured model provider receives the request and any project content its worker reads. Select local provider models with `/fan-models` to run inference locally.
+Each worker starts a fresh conversation with its assignment, the request, and the enabled built-in read-only tools. Later stages also receive the handoff. Workers share the project directory. Each configured model provider receives the request and any project content its worker reads. For local-only inference, choose local models for the orchestrator, worker default, and any category overrides. Let the final patch reviewer inherit the orchestrator or select a local reviewer. Leave worker escalation off or select a local escalation model.
 
-The planner classifies each assignment as code, docs, tests, review, research, debugging, tooling, or general. A category can occur more than once in a plan. Unassigned categories and unclassified tasks use the worker default. Numbered overrides from previous versions are ignored. The planner sees the models, context windows, output limits, and tools available to each category. Worker rows distinguish cumulative tokens from the most recent prompt size. Estimates are labeled. At an estimated 80% of capacity, pi-fan shortens text tool history, prioritizing recent excerpts. A smaller context limit reported by a provider during overflow recovery informs later planning until the extension reloads.
+The orchestrator and worker default initially inherit the current Pi model. The planner classifies each assignment as code, docs, tests, review, research, debugging, tooling, or general. A category can occur more than once in a plan. Unassigned categories and unclassified tasks use the worker default. Numbered overrides from previous versions are ignored. The planner sees the models, context windows, output limits, and tools available to each category. Worker rows distinguish cumulative tokens from the most recent prompt size. Estimates are labeled. At an estimated 80% of capacity, pi-fan shortens text tool history, prioritizing recent excerpts. A smaller context limit reported by a provider during overflow recovery informs later planning until the extension reloads.
 
 **Final patch reviewer** in `/fan-models` defaults to the orchestrator. Choose Sonnet for **Orchestrator** and Opus for **Final patch reviewer** to have Sonnet plan and prepare handoffs while Opus reviews the combined diff, requests corrections, and reviews the revised patch. The **review** worker category controls individual worker assignments.
 
