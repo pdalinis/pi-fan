@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0]
+
+- Choose a final patch reviewer independently of the orchestrator that plans work and prepares stage handoffs.
+- Configure a worker escalation model for retries or complex assignments. Explicit category overrides keep their assigned model. Run details show model switches and their reasons.
+- Patch corrections distinguish missing and ambiguous replacement text and include a file excerpt. Repeated anchor failures can route to the escalation model.
+
 ## [0.2.0]
 
 - `/fan` can organize work into ordered stages and pass findings and a checked diff to the next workers. The live dashboard shows the active stage, queued assignments, and waiting dependencies. Expanded run details retain each handoff.

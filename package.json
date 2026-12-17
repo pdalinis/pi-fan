@@ -1,6 +1,6 @@
 {
   "name": "@pdalinis/pi-fan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Run staged parallel investigations and prepare reviewed patches in Pi with configurable worker models and a live terminal dashboard.",
   "license": "MIT",
   "publishConfig": { "access": "public" },

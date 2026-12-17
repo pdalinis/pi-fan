@@ -128,6 +128,7 @@ export function combineProposals(cwd, proposals, editPaths = []) {
   const root = realpathSync(cwd);
   const files = new Map();
   const problems = new Map();
+  const anchorPaths = new Map();
   for (const [worker, proposal] of proposals.entries()) {
     for (const e of proposal.edits) {
       try {
@@ -149,7 +150,14 @@ export function combineProposals(cwd, proposals, editPaths = []) {
         }
         const text = file.source.text;
         const start = text.indexOf(e.oldText);
-        if (start < 0 || text.indexOf(e.oldText, start + 1) !== -1) throw new Error("Old text must match exactly once in " + e.path);
+        if (start < 0 || text.indexOf(e.oldText, start + 1) !== -1) {
+          if (!anchorPaths.has(worker)) anchorPaths.set(worker, new Set());
+          anchorPaths.get(worker).add(e.path);
+          const offset = start < 0 ? 0 : Math.max(0, start - 160);
+          const excerpt = text.slice(offset, offset + 640);
+          const issue = start < 0 ? "was not found" : "matches multiple locations";
+          throw new Error(`oldText ${issue} in ${e.path}. Re-read that file. Copy a unique verbatim passage, preserving whitespace and Markdown fences, and include it in newText for an insertion. Current file excerpt: ${JSON.stringify(excerpt)}`);
+        }
         const end = start + e.oldText.length;
         const overlap = file.ranges.find(r => start < r.end && end > r.start);
         if (overlap) {
@@ -166,7 +174,7 @@ export function combineProposals(cwd, proposals, editPaths = []) {
   }
   if (problems.size) {
     const revisions = new Map(Array.from(problems, ([worker, messages]) => [worker, [...messages].join("\n")]));
-    throw Object.assign(new Error([...revisions.values()].join("\n")), { revisions });
+    throw Object.assign(new Error([...revisions.values()].join("\n")), { revisions, anchorPaths });
   }
   return scratch(dir => {
     const base = new Map();

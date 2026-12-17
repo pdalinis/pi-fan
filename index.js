@@ -58,6 +58,17 @@ function resolveModel(ctx, id) {
   return model;
 }
 
+function escalateWorker(ctx, config, worker, reason) {
+  if (!config.escalationModel || config[categoryKey(worker.category)] || config.escalationModel === modelId(worker.model)) return false;
+  const next = resolveModel(ctx, config.escalationModel);
+  worker.fromModel = modelId(worker.model);
+  worker.model = next;
+  worker.routeReason = reason;
+  worker.meter.lastPrompt = undefined;
+  worker.meter.nextEstimate = undefined;
+  return true;
+}
+
 function streamActivity(meter, event) {
   if (["text_delta", "thinking_delta", "toolcall_delta"].includes(event.type)) {
     meter.chars += event.delta?.length ?? 0;
@@ -163,7 +174,7 @@ async function ask(ctx, model, systemPrompt, input, signal, meter, onActivity) {
         const args = event.args ?? {};
         const action = { read: "Reading", grep: "Searching for", find: "Finding", ls: "Listing" }[event.toolName] ?? event.toolName;
         const target = args.pattern ?? args.path ?? ".";
-        const description = action + " " + singleLine(String(target));
+        const description = event.toolName === submitPatch.name ? "Submitting patch proposal" : action + " " + singleLine(String(target));
         activeTools.set(event.toolCallId, { description, args });
         onActivity(description, true);
       } else if (event.type === "tool_execution_end") {
@@ -219,6 +230,10 @@ async function ask(ctx, model, systemPrompt, input, signal, meter, onActivity) {
       throw new Error(last?.errorMessage || agent.state.errorMessage || "Model returned no answer");
     }
     const text = last.content.filter(block => block.type === "text").map(block => block.text).join("\n").trim();
+    if (last.stopReason === "length" && (onActivity || ctx.reads)) {
+      const message = text ? "Worker response truncated at the model output limit" : "Empty model response (stop reason: length)";
+      throw Object.assign(new Error(message), { outputLimit: true });
+    }
     if (!text) throw new Error("Empty model response (stop reason: " + last.stopReason + ")");
     return text;
   } finally {
@@ -278,7 +293,8 @@ function dispatchProfile(ctx, config, workerTools, observedWindows) {
     const id = config[categoryKey(name)];
     if (id) categoryModels[name] = describe(id);
   }
-  return { defaultWorker: describe(config["Worker default"]), categories, categoryModels, tools: workerTools, parallel: config.parallel ?? defaultParallel };
+  return { defaultWorker: describe(config["Worker default"]),
+    escalation: config.routeComplex && config.escalationModel ? describe(config.escalationModel) : undefined, categories, categoryModels, tools: workerTools, parallel: config.parallel ?? defaultParallel };
 }
 
 async function planWorkers(ctx, model, question, signal, meter, count, team, correction = "") {
@@ -296,7 +312,7 @@ async function planWorkers(ctx, model, question, signal, meter, count, team, cor
           ...(count ? { maxItems: count } : {}),
           items: {
             type: "object", required: ["label", "task", "category", "deliverable", "editPaths"],
-            properties: { stage: { type: "integer", minimum: 1 }, stageName: { type: "string" }, deliverable: { type: "string", enum: ["edits", "findings"] }, editPaths: { type: "array", items: { type: "string" }, description: "Project-relative files assigned for edits. Use [] when paths require discovery." }, label: { type: "string" }, task: { type: "string" }, category: { type: "string", enum: [...categoryNames, "general"] } }
+            properties: { ...(team.escalation && { escalationReason: { type: "string", description: "Optional. Brief concrete reason this unpinned assignment needs the escalation model at dispatch." } }), stage: { type: "integer", minimum: 1 }, stageName: { type: "string" }, deliverable: { type: "string", enum: ["edits", "findings"] }, editPaths: { type: "array", items: { type: "string" }, description: "Project-relative files assigned for edits. Use [] when paths require discovery." }, label: { type: "string" }, task: { type: "string" }, category: { type: "string", enum: [...categoryNames, "general"] } }
           }
         }
       }
@@ -309,6 +325,7 @@ async function planWorkers(ctx, model, question, signal, meter, count, team, cor
       count ? `The configured team size is exactly ${count}. Submit exactly that many assignments.` :
         "Honor any requested number of workers. Otherwise choose the smallest team that covers the request with distinct assignments; one is sufficient for a focused question.",
       "Classify each assignment by its primary deliverable using team.categories, or general when none fits. Categories can repeat. Use the category model profile when configured and defaultWorker otherwise. Size tasks using that model’s context window and available tools. Give narrow searches to smaller windows and cross-file comparisons to larger ones. Allow room for tool results and output. Window size indicates capacity, not reasoning quality.",
+      team.escalation && "Default to the worker default for unpinned categories. Only provide escalationReason when an assignment requires reconciling conflicting evidence, complex reasoning across components or a correctness decision beyond routine inspection. Size the assignment to the selected profile. Category overrides are pinned.",
       "Call submit_plan once with a short label and self-contained instructions for each worker.",
       correction
     ].filter(Boolean).join(" "),
@@ -374,7 +391,7 @@ async function reviewPatch(ctx, model, input, workerCount, signal, meter) {
       problem = error.message;
     }
   }
-  return { formatError: `Orchestrator (${modelId(model)}) returned an invalid patch review twice. ${problem} The diff passed the apply check. Review is incomplete.` };
+  return { formatError: `Final patch reviewer (${modelId(model)}) returned an invalid patch review twice. ${problem} The diff passed the apply check. Review is incomplete.` };
 }
 
 async function reviewFindings(ctx, model, question, results, tools, signal, meter) {
@@ -443,7 +460,10 @@ function workerCard(worker, width, theme) {
   const name = truncateToWidth(title, Math.max(1, inner - clock.length - 1));
   const header = name + " ".repeat(Math.max(1, inner - visibleWidth(name) - clock.length)) + theme.fg("dim", clock);
   const task = wrapTextWithAnsi(singleLine(worker.task), inner);
-  const lines = [header, theme.fg("muted", singleLine(modelId(worker.model))), task[0]];
+  const lines = [header, theme.fg("muted", singleLine(modelId(worker.model)))];
+  if (worker.fromModel) lines.push("From " + worker.fromModel + " · " + worker.routeReason);
+  else if (worker.routeReason !== "Worker default") lines.push(worker.routeReason);
+  lines.push(task[0]);
   if (task.length > 1) lines.push(truncateToWidth(task.slice(1).join(" "), inner, "…"));
   const context = contextLine(worker.meter);
   if (context) lines.push(theme.fg("muted", context));
@@ -568,7 +588,7 @@ function dashboard(run, theme, width, height) {
 function report(pi, run, question, body) {
   const workers = run.workers.map(w => ({
     stage: w.stage,
-    label: singleLine(w.label), task: singleLine(w.task), category: w.category, model: modelId(w.model),
+    label: singleLine(w.label), task: singleLine(w.task), category: w.category, fromModel: w.fromModel, routeReason: w.routeReason, model: modelId(w.model),
     status: w.activity, duration: w.start === undefined ? undefined : seconds(w.start, w.end),
     queueMs: w.queueMs + (w.queuedAt == null ? 0 : Date.now() - w.queuedAt),
     firstOutputMs: w.meter.firstOutput == null ? null : w.meter.firstOutput - w.start,
@@ -596,6 +616,7 @@ function report(pi, run, question, body) {
       const outcome = !retry?.started ? "no retry dispatched" : retry.succeeded ? "retry succeeded" : "retry stopped";
       const parts = [`${singleLine(w.label)} (${outcome}) — ${singleLine(retry?.error ?? w.error)}`];
       if (w.reviewGap) parts.push("Unfinished check passed to the orchestrator for final diff review.");
+      if (retry?.fromModel) parts.push("Model · " + retry.fromModel + " → " + w.model);
       if (retry?.guidance) parts.push("Correction: " + singleLine(retry.guidance));
       if (retry?.diagnosisError) parts.push("Diagnosis error: " + singleLine(retry.diagnosisError));
       if (w.error && w.error !== retry?.error) parts.push("Final error: " + singleLine(w.error));
@@ -605,7 +626,7 @@ function report(pi, run, question, body) {
   }
   pi.sendMessage({
     customType: "fan-answer", display: true, content: question + "\n\n" + body,
-    details: { question, summary, stages, workers, orchestrator: modelId(run.model), warning: run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
+    details: { question, summary, stages, workers, orchestrator: modelId(run.model), patchReviewer: run.patchReviewer, warning: run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
   });
 }
 
@@ -644,7 +665,7 @@ export default function(pi) {
     }
     box.addChild(new Markdown(body, 0, 0, getMarkdownTheme()));
     if (expanded && details?.workers) {
-      box.addChild(new Text(theme.bold("Run details") + "\nOrchestrator · " + details.orchestrator, 0, 0));
+      box.addChild(new Text(theme.bold("Run details") + "\nOrchestrator · " + details.orchestrator + (details.patchReviewer ? "\nFinal patch reviewer · " + details.patchReviewer : ""), 0, 0));
       let previousStage;
       for (const w of details.workers) {
         if (details.stages?.length > 1 && w.stage !== previousStage) {
@@ -654,6 +675,7 @@ export default function(pi) {
         }
         const meta = [w.status, w.duration, w.category, w.model, w.tokens && w.tokens.toLocaleString() + " tokens"].filter(Boolean).join(" · ");
         const lines = [theme.bold(w.label) + "  " + meta, w.task, w.action, w.error && theme.fg("error", singleLine(w.error))];
+        if (w.routeReason) lines.push("Model selection · " + (w.fromModel ? w.fromModel + " → " + w.model + " · " : "") + w.routeReason);
         if (w.queueMs !== undefined) lines.push(timingLine(w), w.context);
         if (w.recovery) {
           lines.push((w.recovery.followup ? "Evidence gap · " : "First failure · ") + singleLine(w.recovery.error));
@@ -702,15 +724,25 @@ export default function(pi) {
       while (true) {
         const config = settings(ctx);
         const choices = [
-          { key: "Orchestrator", title: "Orchestrator" }, { key: "Worker default", title: "Worker default" },
+          { key: "Orchestrator", title: "Orchestrator" },
+          { key: "patchReviewModel", title: "Final patch reviewer", fallback: "Orchestrator" },
+          { key: "Worker default", title: "Worker default" },
+          { key: "escalationModel", title: "Worker escalation", fallback: "Off" },
+          ...(config.escalationModel ? [{ key: "routeComplex", title: "Escalate on" }] : []),
           ...categoryNames.map(name => ({ key: categoryKey(name), title: name, category: true }))
         ];
-        const labels = choices.map(c => c.title + " · " + (config[c.key] ?? (c.category ? "Worker default" : "Current Pi model")));
+        const triggers = ["Retry only", "Complex assignments and retries"];
+        const labels = choices.map(c => c.title + " · " + (c.key === "routeComplex" ? triggers[Number(Boolean(config.routeComplex))] : config[c.key] ?? c.fallback ?? (c.category ? "Worker default" : "Current Pi model")));
         const picked = await ctx.ui.select("Fan-out models", [...labels, "Done"]);
         const choice = choices[labels.indexOf(picked)];
         if (!choice) return;
         const role = choice.key;
-        const inherit = choice.category ? "Use worker default" : "Use current Pi model";
+        if (role === "routeComplex") {
+          const picked = await ctx.ui.select("Use the escalation model for", triggers);
+          if (picked) settings(ctx, { key: role, value: picked === triggers[1] });
+          continue;
+        }
+        const inherit = role === "patchReviewModel" ? "Use orchestrator" : role === "escalationModel" ? "Off" : choice.category ? "Use worker default" : "Use current Pi model";
         const value = await ctx.ui.select(choice.category ? categories[choice.title] : choice.title, [inherit, ...available]);
         if (!value) continue;
         settings(ctx, { key: role, value: value === inherit ? undefined : value });
@@ -804,6 +836,7 @@ export default function(pi) {
         }
         const patchMode = plan?.mode === "patch";
         if (patchMode) pendingPatch = undefined;
+        const patchReviewModel = patchMode && config.patchReviewModel ? resolveModel(ctx, config.patchReviewModel) : model;
         let tasks = plan?.tasks;
         if (!tasks) {
           ctx.ui.notify("Using two default assignments: investigate the request and independently check the evidence.", "info");
@@ -825,8 +858,11 @@ export default function(pi) {
         run.workers = tasks.map(task => {
           const name = typeof task.category === "string" ? task.category.toLowerCase().trim() : "";
           const category = categoryNames.includes(name) ? name : "general";
-          const model = resolveModel(ctx, config[categoryKey(category)] ?? config["Worker default"]);
-          return { ...task, category, model, activity: "Waiting for stage", queueMs: 0, workerMs: 0, meter: { chars: 0, tokens: 0, toolMs: 0 } };
+          const pinned = config[categoryKey(category)];
+          const reason = config.routeComplex && config.escalationModel && !pinned && typeof task.escalationReason === "string" && singleLine(task.escalationReason).slice(0, 240);
+          const model = resolveModel(ctx, pinned ?? (reason ? config.escalationModel : config["Worker default"]));
+          const routeReason = reason || (pinned ? "Pinned " + category + " model" : "Worker default");
+          return { ...task, category, model, routeReason, activity: "Waiting for stage", queueMs: 0, workerMs: 0, meter: { chars: 0, tokens: 0, toolMs: 0 } };
         });
         run.phase = "Investigating";
         tui?.requestRender();
@@ -934,7 +970,11 @@ export default function(pi) {
                 const diffRetry = Boolean(error.repeatedCall && worker.deliverable === "findings" && handoffs.get(worker.stage)?.diff);
                 let guidance;
                 try {
-                  if (error.proposalFormat) guidance = "Keep your original assignment and file ownership. Read your edit targets and call submit_patch_proposal with rationale and edits. Include op, path and newText for each edit and exact oldText for replacements.";
+                  if (error.outputLimit) {
+                    guidance = patchMode && worker.deliverable !== "findings"
+                      ? "Keep the original assignment and file ownership. Read the edit target once, then call submit_patch_proposal with the smallest unique replacements and a brief rationale."
+                      : "Use the available evidence to answer only your original assignment. Return concise findings and name any remaining gap.";
+                  } else if (error.proposalFormat) guidance = "Keep your original assignment and file ownership. Read your edit targets and call submit_patch_proposal with rationale and edits. Include op, path and newText for each edit and exact oldText for replacements.";
                   else if (patchMode && loopCorrection && !overflow) guidance = "";
                   else guidance = await ask(ctx, model,
                     overflow ? "Review this failed worker attempt. The worker exceeded its context window. Write a compact, standalone replacement assignment for a fresh worker. Preserve the original goal, constraints and essential identifiers. Direct it to search narrowly and read small line ranges. Return just the assignment, without reproducing logs or large source material." :
@@ -948,6 +988,12 @@ export default function(pi) {
                 }
                 guidance = diffRetry ? "Review the supplied checked diff and captured evidence with file tools disabled. Report any gaps." : [guidance, loopCorrection].filter(Boolean).join("\n");
                 worker.retry.guidance = guidance;
+                const escalationReason = error.outputLimit ? "Model output limit" :
+                  error.repeatedCall ? "Repeated tool call" : error.proposalFormat ? "Invalid proposal after format repair" : undefined;
+                if (escalationReason && escalateWorker(ctx, config, worker, escalationReason)) {
+                  worker.retry.fromModel = worker.fromModel;
+                  workerContext.contextLimit = worker.meter.limit = workerProfile(worker.model, observedWindows).contextTokens;
+                }
                 worker.activity = "Restarting worker";
                 worker.lastTool = undefined;
                 worker.lastEvent = Date.now();
@@ -1040,6 +1086,7 @@ export default function(pi) {
               run.phase = last && completedWorkers.some(w => w.reviewGap) ? "Orchestrator checking unfinished review" : last ? "Reviewing proposed edits" : "Checking stage edits";
               tui?.requestRender();
               const revisions = new Map();
+              let anchorPaths;
               combinedDiff = "";
               try {
                 const preview = combineProposals(ctx.cwd, completedWorkers.map(w => w.proposal), run.workers.map(w => w.editPaths ?? []));
@@ -1056,7 +1103,10 @@ export default function(pi) {
                 }
                 checkPatch(preview);
                 const reviewInput = JSON.stringify({ question, stages: run.stages.length > 1 ? run.stages : undefined, workers: run.workers.map((w, i) => ({ worker: i + 1, stage: w.stage, assignment: w.task, priorCorrections: w.patchCorrections, reviewGap: w.reviewGap, rationale: w.proposal.rationale, files: w.proposal.edits.map(e => e.path) })), diff: preview.diff });
-                const verdict = await reviewPatch(ctx, model, reviewInput, run.workers.length, signal, run.meter);
+                run.patchReviewer = modelId(patchReviewModel);
+                run.phase = "Final patch review · " + run.patchReviewer;
+                tui?.requestRender();
+                const verdict = await reviewPatch(ctx, patchReviewModel, reviewInput, run.workers.length, signal, run.meter);
                 if (verdict.formatError) {
                   run.phase = "Failed";
                   report(pi, run, question, verdict.formatError + "\n\n**Unreviewed patch**\n\n" + fencedDiff(preview.diff));
@@ -1077,12 +1127,17 @@ export default function(pi) {
                 }
               } catch (error) {
                 if (!error.revisions) throw error;
+                anchorPaths = error.anchorPaths;
                 for (const [worker, instruction] of error.revisions) revisions.set(worker, instruction);
               }
               const exhausted = [...revisions.keys()].some(i => run.workers[i].patchCorrections?.length >= maxPatchCorrections);
               if (exhausted) {
+                for (const [i, instruction] of revisions) {
+                  run.workers[i].activity = "Failed";
+                  run.workers[i].error = instruction;
+                }
                 const gaps = [...revisions].map(([i, instruction]) => "- " + run.workers[i].label + " — " + instruction);
-                const message = "Patch review still has unresolved corrections.\n\n" + gaps.join("\n");
+                const message = (combinedDiff ? "Patch review still has unresolved corrections." : "Patch validation failed before model review.") + "\n\n" + gaps.join("\n");
                 if (!combinedDiff) throw new Error(message);
                 run.phase = "Failed";
                 report(pi, run, question, message + "\n\n**Unapproved patch**\n\n" + fencedDiff(combinedDiff));
@@ -1092,6 +1147,11 @@ export default function(pi) {
               next = 0;
               for (const [i, instruction] of revisions) {
                 const w = run.workers[i];
+                const paths = anchorPaths?.get(i);
+                if (paths && w.lastAnchorPaths && [...paths].some(path => w.lastAnchorPaths.has(path))) {
+                  escalateWorker(ctx, config, w, "Repeated exact-text mismatch");
+                }
+                w.lastAnchorPaths = paths;
                 w.patchCorrections ??= [];
                 w.patchCorrections.push(instruction);
                 w.followup = { followup: true, error: `Patch correction ${w.patchCorrections.length}/${maxPatchCorrections}`, guidance: instruction };

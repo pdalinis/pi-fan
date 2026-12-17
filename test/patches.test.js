@@ -39,7 +39,9 @@ test("stale preview blocks every edit, even when another target is still applica
   assert.equal(readFileSync(join(root, "new"), "utf8"), "user change");
   assert.match(readFileSync(file, "utf8"), /first/);
   assert.throws(() => combineProposals(root, [proposal(replace("first", "one")), proposal(replace("first", "two"))]), e => e.revisions.has(1) && /Overlapping/.test(e.message));
-  assert.throws(() => combineProposals(root, [proposal(replace("\n", "x"))]), /exactly once/);
+  assert.throws(() => combineProposals(root, [proposal(replace("\n", "x"))]), /matches multiple locations/);
+  assert.throws(() => combineProposals(root, [proposal(replace("missing", "one"))]), error =>
+    error.anchorPaths.get(0).has("a file.txt") && /was not found/.test(error.message) && error.message.includes("local change"));
   writeFileSync(file, "new baseline\nfirst\n");
   assert.throws(() => combineProposals(root, [proposal(replace("first", "one"))]), /Read the current version/);
 });
