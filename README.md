@@ -8,13 +8,13 @@ pi-fan lets you use one `/fan` request to investigate a project or prepare a cod
 
 ## Install
 
-Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. To install v0.3.0 from GitHub, run:
+Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. To install v0.4.0 from GitHub, run:
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.3.0
+pi install git:github.com/pdalinis/pi-fan@v0.4.0
 ```
 
-To install the version currently published on npm, run:
+Install the latest npm release with this command.
 
 ```sh
 pi install npm:@pdalinis/pi-fan
@@ -35,6 +35,9 @@ Up to two workers run at once. Each free slot takes the next queued assignment i
 | Command | Purpose |
 | --- | --- |
 | `/fan <request>` | Ask a question for findings, or request an implementation for a reviewed diff. |
+| `/fan-sharing [auto\|always\|never]` | Show or save the worker sharing preference for this Pi profile. |
+| `/fan --no-share <request>` | Disable worker sharing for this run. |
+| `/fan --share <request>` | Let workers in the same stage share assignments and short findings for this run. |
 | `/fan-models` | Choose models for planning, workers, escalation, and final patch review. Override worker models by task category. |
 | `/fan-workers [auto or count]` | Show or set the total team size. The default is `auto`. In auto mode the orchestrator chooses the number of assignments. |
 | `/fan-parallel [count]` | Show or set the maximum simultaneous workers. The default is three. |
@@ -43,6 +46,35 @@ Up to two workers run at once. Each free slot takes the next queued assignment i
 | `/fan-finish` | Stop active investigations, skip queued assignments, and summarize available findings. |
 
 The dashboard shows the request, current tool activity, queue, and completed assignments. When it closes, the answer stays in the conversation. Use Pi’s expand-output key (Ctrl+O by default) for per-worker assignments, models, token counts, queue time, time to first output, tool time, and recovery details.
+
+### Share findings during a run
+
+The board lives in memory for the current batch. Try `/fan --share Where would we add --jobs? Check the parser, tests and docs.` If the parser worker discovers a shared flag registry, it can point the other workers there before they spend time searching.
+
+Workers can call `team_board` with `{}` to see assignments and status, or with `{"update":"Flags are registered in src/options.ts near line 42"}` to replace their own note. Aim for 320 characters or fewer. Pi-fan automatically cuts notes to 1,024 Unicode code points. Each peer sees the latest changed note once on its next model call, including when it starts from the queue. A roster lookup shows assignments and status without repeating notes. Workers never need to poll. A note cannot interrupt a response or reopen a finished assignment. Use stages for required dependencies.
+
+Sharing defaults to `never`. The experimental `/fan-sharing auto` setting asks the orchestrator during planning whether shared findings could save work. It can enable sharing for independent tasks. A missing or invalid decision keeps sharing off.
+
+Use `/fan-sharing always` to give every eligible group a board. A leading `--share` or `--no-share` overrides the saved setting for one request. Use `/fd` while workers run to see the board status.
+
+Each stage starts fresh, as do correction and follow-up batches. Only workers in the same stage and batch share a board. Their configured providers can receive each other's assignments and notes. Sharing can add tokens and tool calls. Use `--no-share` when reviewers need to form independent judgments.
+
+### Sharing benchmarks
+
+Across 36 runs on two small CLI research tasks, Never and Always tied on answer coverage. Auto covered fewer facts on both models. The board was available in 21 runs. Workers checked it 15 times and posted no findings, so these results cannot establish the benefit of exchanging notes.
+
+| Model | Never | Always | Auto |
+|---|---:|---:|---:|
+| MiniCPM5 15B Q5 | 42/48 | 42/48 | 37/48 |
+| Sonnet 5 | 41/48 | 41/48 | 39/48 |
+
+Each score counts correct facts across six answers. The [benchmark reports and reproducible scripts](https://github.com/pdalinis/pi-fan/tree/v0.4.0/benchmark) include time, calls, token use and separate experiments with automatic delivery.
+
+### Read the run summary
+
+Open `/fd` during a run to see calls, reported tokens and estimated API charges by model. The final answer keeps the summary. Expand it to see what each model spent on planning, worker assignments, retries, handoffs, review and synthesis. Each stage shows wall time, the last worker to finish so far and the assignments that queued behind occupied slots. Stage time includes its handoff or patch review. Research follow-ups after the planned stages have their own timing row.
+
+In `/fan-models`, use **Local models for usage reporting** to mark models you host, including models behind a proxy. Their calls and tokens appear under their own model names and the API total excludes them. Estimates use Pi’s provider usage and pricing. Local hardware and electricity costs are outside the estimate.
 
 ## Propose changes
 
@@ -94,7 +126,7 @@ The orchestrator and worker default initially inherit the current Pi model. The 
 
 For routing at dispatch as well, set **Escalate on** to **Complex assignments and retries**. The existing planning call can give a concrete reason to start an unpinned assignment on the escalation model. Explicit category choices pin both the assignment and its retries. The detailed dashboard and expanded results show model selection and any switch. Choosing a hosted escalation model allows it to receive that worker’s assignment and recovery context.
 
-After a worker failure, the orchestrator can revise the assignment and restart it. Temporary provider errors retry after two seconds. Repeated identical tool calls across three consecutive turns trigger a strategy change. During synthesis, the orchestrator can request a focused follow-up for missing evidence. Each worker has one failure retry. Research workers can also receive one follow-up for missing evidence. The orchestrator receives a bounded history of successful reads, failed paths, and excerpts. A repeated-read retry also receives the exact arguments that triggered the loop. If a research retry stalls after gathering evidence, synthesis can use those excerpts and mark the assignment partial. The answer shows the original error, correction, and retry outcome. The answer can include partial findings and names unfinished assignments when you finish early.
+After a worker failure, the orchestrator can revise the assignment and restart it. Temporary provider errors retry after two seconds. On the second consecutive identical read and result, the worker receives a reminder to submit its patch or report its findings, or to change the path or line range if evidence is missing. The summary counts these reminders. A third identical tool call and result still triggers recovery. During synthesis, the orchestrator can request a focused follow-up for missing evidence. Each worker has one failure retry. Research workers can also receive one follow-up for missing evidence. The orchestrator receives a bounded history of successful reads, failed paths, and excerpts. A repeated-read retry also receives the exact arguments that triggered the loop. If a research retry stalls after gathering evidence, synthesis can use those excerpts and mark the assignment partial. The answer shows the original error, correction, and retry outcome. The answer can include partial findings and names unfinished assignments when you finish early.
 
 Settings are shared across projects using the same Pi profile. By default they live in `~/.pi/agent/pi-fan/settings.sqlite`. On upgrade, pi-fan imports settings from the current session branch if the profile has no saved preferences.
 

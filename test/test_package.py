@@ -101,6 +101,8 @@ class FixtureProvider(BaseHTTPRequestHandler):
         elif "Propose changes for your assignment" in prompt:
             reads = sum(m["role"] == "tool" for m in messages)
             if "Use the documented value two" in prompt and "previousToolEvidence" not in prompt:
+                if reads == 2:
+                    assert "Submit your assigned edits" in messages[-1]["content"]
                 self.send_read(body, "docs/settings.md", reads)
                 return
             if not reads:
@@ -158,6 +160,76 @@ class FixtureProvider(BaseHTTPRequestHandler):
                 return
             else:
                 answer = "I reviewed the patch."
+        elif "sharing fixture" in user_text:
+            if "submit_plan" in tools:
+                assert "--share" not in user_text and "--no-share" not in user_text
+                schema = next(t["function"]["parameters"] for t in body["tools"] if t["function"]["name"] == "submit_plan")
+                assert ("share" in schema["properties"]) == ("auto mode" in user_text)
+                plan = {"mode": "research", "tasks": [
+                    {"label": "A", "task": "Check source"},
+                    {"label": "B", "task": "Check docs"}
+                ]}
+                if "missing" not in user_text:
+                    plan["share"] = "true" if "malformed" in user_text else "yes" in user_text
+                answer = json.dumps(plan)
+            elif "request_followups" in tools:
+                reports = [status for status in ("Board available", "Board absent") if status in user_text]
+                answer = reports[0] if len(reports) == 1 else "Mismatch"
+            else:
+                answer = "Board available" if "team_board" in tools else "Board absent"
+        elif "board fixture" in user_text:
+            live = "live board fixture" in user_text
+            turns = sum(m["role"] == "tool" for m in messages)
+            lead = "See parser.js line 42 ".ljust(1023 if live else 590, "x") + "🔎"
+            if "submit_plan" in tools:
+                assert "--share" not in user_text
+                answer = json.dumps({"mode": "research", "tasks": [
+                    {"label": "CLI", "task": "Trace flags"},
+                    {"label": "Tests", "task": "Locate coverage"}
+                ]})
+            elif "request_followups" in tools:
+                assert "team_board" not in tools
+                assert "received lead" in user_text and "saw roster" in user_text
+                answer = "Coordination verified."
+            elif "Trace flags" in user_text:
+                if not turns:
+                    if live:
+                        assert self.server.reader_started.wait(5)
+                    self.send_tool(body, "team_board", {"update": lead + ("overflow" if live else "")}, 0)
+                    return
+                assert "Locate coverage" in prompt
+                if live and turns == 1:
+                    self.server.note_posted.set()
+                    assert self.server.reader_received.wait(5)
+                    self.send_tool(body, "team_board", {"update": "Revised line 57"}, 1)
+                    return
+                if live:
+                    self.server.revision_posted.set()
+                else:
+                    assert "Queued" in prompt
+                answer = "saw roster"
+            else:
+                assert "team_board" in tools
+                if live and not turns:
+                    assert "See parser.js" not in prompt
+                    self.server.reader_started.set()
+                    assert self.server.note_posted.wait(5)
+                    self.send_read(body, "package/LICENSE", 0)
+                    return
+                if turns == int(live):
+                    assert lead in prompt and "overflow" not in prompt and "CLI" in prompt
+                    if live:
+                        self.server.reader_received.set()
+                        assert self.server.revision_posted.wait(5)
+                    self.send_tool(body, "team_board", {}, turns)
+                    return
+                assert "See parser.js" not in prompt
+                if live and turns == 2:
+                    assert prompt.count("Revised line 57") == 1
+                    self.send_read(body, "package/package.json", turns)
+                    return
+                assert "Revised line 57" not in prompt
+                answer = "received lead"
         elif "blocked stage fixture" in prompt:
             if "submit_plan" in tools:
                 answer = json.dumps({"mode": "research", "tasks": [
@@ -166,6 +238,18 @@ class FixtureProvider(BaseHTTPRequestHandler):
                 ]})
             else:
                 answer = ""
+        elif "respond to read reminder" in user_text:
+            if "submit_plan" in tools:
+                answer = json.dumps({"mode": "research", "tasks": [{"label": "Reader", "task": "respond to read reminder"}]})
+            elif "request_followups" in tools:
+                answer = "Reviewed findings."
+            else:
+                reads = sum(m["role"] == "tool" for m in messages)
+                if reads < 2:
+                    self.send_read(body, "docs/settings.md", reads)
+                    return
+                assert "Return your findings" in messages[-1]["content"]
+                answer = "The settings file specifies two."
         elif "equal contents" in prompt:
             if "submit_plan" in tools:
                 answer = json.dumps({"mode": "research", "tasks": [{"label": "Docs", "task": "Check files with equal contents"}]})
@@ -208,6 +292,7 @@ class FixtureProvider(BaseHTTPRequestHandler):
         elif "request_followups" in tools:
             answer = "Combined all three reports."
         else:
+            assert "team_board" not in tools and "See parser.js" not in prompt
             with self.server.lock:
                 self.server.active += 1
                 self.server.peak = max(self.server.peak, self.server.active)
@@ -245,6 +330,8 @@ class FixtureProvider(BaseHTTPRequestHandler):
             "model": body["model"],
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+        if finish:
+            chunk["usage"] = {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}
         self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
 
 
@@ -281,13 +368,17 @@ class PackageTest(unittest.TestCase):
                 server.proposal_counts = {"primary": 0, "secondary": 0}
                 server.lock = threading.Lock()
                 server.active = server.peak = 0
+                server.reader_started = threading.Event()
+                server.note_posted = threading.Event()
+                server.reader_received = threading.Event()
+                server.revision_posted = threading.Event()
                 server.overlap = threading.Event()
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     (profile / "models.json").write_text(json.dumps({"providers": {"fixture": {
                         "baseUrl": f"http://127.0.0.1:{server.server_port}/v1",
                         "api": "openai-completions", "apiKey": "test",
-                        "models": [{"id": "worker"}, {"id": "writer"}],
+                        "models": [{"id": "worker"}, {"id": "writer", "cost": {"input": 2, "output": 10, "cacheRead": 0, "cacheWrite": 0}}],
                     }}}))
                     self.check_run(work, env)
                     self.assertEqual(server.peak, 2)
@@ -328,6 +419,39 @@ class PackageTest(unittest.TestCase):
             try:
                 commands = {item["name"] for item in rpc("get_commands")["commands"]}
                 self.assertTrue({"fan", "fd", "fan-models", "fan-workers", "fan-parallel", "fan-finish"} <= commands)
+                rpc("prompt", message="/fan-models", selections=["Local models for usage reporting · 0", "fixture/worker", "Done"])
+
+                def check_sharing(mode, decision, enabled, flag=""):
+                    request = f"sharing fixture {mode} mode {decision}"
+                    rpc("prompt", message=f"/fan {flag} {request}")
+                    result = rpc("get_messages")["messages"][-1]
+                    details = result["details"]
+                    self.assertEqual(details["question"], request)
+                    self.assertEqual(details["sharing"], {"mode": mode, "enabled": enabled})
+                    usage = details["metrics"]["models"][0]
+                    self.assertEqual(usage["purposes"]["planning"]["calls"], 1)
+                    self.assertEqual(usage["calls"], 4)
+                    self.assertIn("Board available" if enabled else "Board absent", result["content"])
+
+                check_sharing("never", "yes", False)
+                rpc("prompt", message="/fan-sharing auto")
+                check_sharing("auto", "yes", True)
+                check_sharing("auto", "no", False)
+                check_sharing("auto", "missing", False)
+                check_sharing("auto", "malformed", False)
+                check_sharing("always", "no", True, "--share")
+                check_sharing("never", "yes", False, "--no-share")
+                check_sharing("auto", "yes", True)
+                rpc("prompt", message="/fan-sharing always")
+                check_sharing("never", "yes", False, "--no-share")
+                check_sharing("always", "no", True)
+                rpc("prompt", message="/fan-sharing never")
+                rpc("prompt", message="/fan-parallel 1")
+                rpc("prompt", message="/fan --share board fixture")
+                self.assertIn("Coordination verified.", rpc("get_messages")["messages"][-1]["content"])
+                rpc("prompt", message="/fan-parallel 2")
+                rpc("prompt", message="/fan --share live board fixture")
+                self.assertIn("Coordination verified.", rpc("get_messages")["messages"][-1]["content"])
                 rpc("prompt", message="/fan-workers 3")
                 rpc("prompt", message="/fan-parallel 2")
                 rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
@@ -335,6 +459,17 @@ class PackageTest(unittest.TestCase):
                 result = rpc("get_messages")["messages"][-1]
                 self.assertEqual(result["customType"], "fan-answer")
                 self.assertIn("Combined all three reports.", result["content"])
+                metrics = result["details"]["metrics"]
+                models = {row["model"]: row for row in metrics["models"]}
+                local = models["fixture/worker"]
+                self.assertTrue(local["local"])
+                self.assertEqual(local["calls"], 4)
+                self.assertEqual(local["tokens"], 48)
+                self.assertEqual(set(local["purposes"]), {"planning", "worker", "synthesis"})
+                self.assertAlmostEqual(models["fixture/writer"]["cost"], 0.00004)
+                self.assertEqual(metrics["timings"][0]["waited"], ["Docs"])
+                self.assertEqual(metrics["timings"][0]["last"], "Docs")
+                self.assertGreater(metrics["timings"][0]["elapsedMs"], 0)
                 self.assertEqual([w["model"] for w in result["details"]["workers"]],
                                  ["fixture/worker", "fixture/worker", "fixture/writer"])
                 self.assertEqual(result["details"]["workers"][-1]["category"], "docs")
@@ -363,6 +498,11 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan update the example value")
                 preview = rpc("get_messages")["messages"][-1]
                 self.assertEqual(preview["details"]["patchReviewer"], "fixture/writer")
+                by_model = {m["model"]: m for m in preview["details"]["metrics"]["models"]}
+                self.assertEqual(by_model["fixture/worker"]["purposes"]["handoff"]["calls"], 1)
+                self.assertGreater(by_model["fixture/writer"]["purposes"]["patch review"]["cost"], 0)
+                self.assertGreater(by_model["fixture/writer"]["purposes"]["retry"]["calls"], 0)
+                self.assertEqual([t["label"] for t in preview["details"]["metrics"]["timings"]], ["Propose", "Inspect"])
                 self.assertEqual([(s["name"], s["status"]) for s in preview["details"]["stages"]],
                                  [("Propose", "Done"), ("Inspect", "Done")])
                 self.assertIn("2/2 stages complete", preview["details"]["summary"])
@@ -434,6 +574,11 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("Final error:", partial["content"])
                 self.assertIn("1 partial", partial["details"]["summary"])
                 self.assertEqual(partial["details"]["workers"][0]["status"], "Partial")
+                rpc("prompt", message="/fan respond to read reminder")
+                nudged = rpc("get_messages")["messages"][-1]["details"]
+                self.assertEqual(nudged["metrics"]["reminders"], 1)
+                self.assertEqual(nudged["workers"][0]["status"], "Done")
+                self.assertNotIn("retry", nudged["workers"][0])
                 for i in range(3):
                     (work / f"docs/same{i}.md").write_text("Identical text")
                 rpc("prompt", message="/fan inspect files with equal contents")

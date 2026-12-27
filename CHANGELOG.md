@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0]
+
+- Workers can share assignments, status and short findings through an in-memory board. Sharing defaults to `never`. Set `/fan-sharing always` or try `/fan-sharing auto` to let the orchestrator decide during planning. Override one run with `/fan --share` or `/fan --no-share`.
+- Each stage and batch has its own board. Workers see changed notes once on their next turn. When sharing is enabled, configured providers can receive peer assignments and notes.
+- Open `/fd` for live sharing status, model calls, reported tokens and estimated costs. Expanded results include usage by phase and timing by stage. Mark local models in `/fan-models` to exclude them from the API cost estimate.
+- Repeating an identical read and result twice prompts a reminder before the existing recovery step on the third repeat.
+
 ## [0.3.0]
 
 - Choose a final patch reviewer independently of the orchestrator that plans work and prepares stage handoffs.
