@@ -1,0 +1,17 @@
+{
+  "model": "litellm/claude-sonnet-5",
+  "served": "claude-sonnet-5",
+  "seconds": 1.305,
+  "counts": [
+    1774,
+    0,
+    0,
+    62
+  ],
+  "tokens": 1836,
+  "cost": 0.004168,
+  "fixes": {
+    "4": "operation.stop() is called and error rejected immediately; onFailedAttempt is NOT reached (retry.js, pRetry catch block, shouldRetry check)"
+  },
+  "raw": null
+}

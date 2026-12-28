@@ -8,10 +8,10 @@ pi-fan lets you use one `/fan` request to investigate a project or prepare a cod
 
 ## Install
 
-Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. To install v0.4.0 from GitHub, run:
+Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. To install v0.5.0 from GitHub, run:
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.4.0
+pi install git:github.com/pdalinis/pi-fan@v0.5.0
 ```
 
 Install the latest npm release with this command.
@@ -38,6 +38,7 @@ Up to two workers run at once. Each free slot takes the next queued assignment i
 | `/fan-sharing [auto\|always\|never]` | Show or save the worker sharing preference for this Pi profile. |
 | `/fan --no-share <request>` | Disable worker sharing for this run. |
 | `/fan --share <request>` | Let workers in the same stage share assignments and short findings for this run. |
+| `/fan --review-source <request>` | Include the proposed contents of small changed files in final patch review for this run. |
 | `/fan-models` | Choose models for planning, workers, escalation, and final patch review. Override worker models by task category. |
 | `/fan-workers [auto or count]` | Show or set the total team size. The default is `auto`. In auto mode the orchestrator chooses the number of assignments. |
 | `/fan-parallel [count]` | Show or set the maximum simultaneous workers. The default is three. |
@@ -68,7 +69,7 @@ Across 36 runs on two small CLI research tasks, Never and Always tied on answer 
 | MiniCPM5 15B Q5 | 42/48 | 42/48 | 37/48 |
 | Sonnet 5 | 41/48 | 41/48 | 39/48 |
 
-Each score counts correct facts across six answers. The [benchmark reports and reproducible scripts](https://github.com/pdalinis/pi-fan/tree/v0.4.0/benchmark) include time, calls, token use and separate experiments with automatic delivery.
+Each score counts correct facts across six answers. The [benchmark reports and reproducible scripts](https://github.com/pdalinis/pi-fan/tree/v0.5.0/benchmark) include time, calls, token use and separate experiments with automatic delivery.
 
 ### Read the run summary
 
@@ -114,7 +115,23 @@ For example, try `/fan First agree on a JSON output format, then propose impleme
 
 The worker count covers the whole plan. The parallel limit controls how many branches run at once. If the review identifies missing evidence, the orchestrator can send a focused follow-up to the worker responsible.
 
+### Optional source context for patch review
+
+Try `/fan --review-source Add a pause method to the job queue without interrupting active jobs.` This lets the final reviewer check unchanged callers and helpers outside the diff. You can combine the flag with `--share` or `--no-share` in either order. It has no effect on research runs.
+
+**The final review provider can receive entire proposed files, including lines outside the diff.** Use this option only when that provider may see the contents. It can add tokens on every review round. By default pi-fan sends the usual review request without adding these snapshots.
+
+When the read tool is enabled, pi-fan builds the proposed contents in memory from the checked snapshots and edits. It includes only existing files that changed and fit in full. The total limit is 4,096 bytes of JSON, reduced for small context windows or large requests. Files that do not fit are skipped. Expand the result to see how many complete files the last review included. Approval can still miss defects. Inspect and test the patch.
+
 ## Models and context
+
+### Choosing models
+
+Use `/fan-models` to choose the orchestrator, worker default and final patch reviewer independently. For a starting point with hosted models, try Sonnet 5 as orchestrator and GPT-5.4 Nano as the worker default. In six small three-worker research trials this pairing answered all 18 questions correctly at about half the estimated cost of using Sonnet for both roles. For lower latency, try Opus 5.5 with Sonnet 5 workers. That pairing had a 12-second median in a separate round and sometimes added extra commentary. For local-only work, configure every role locally. MiniCPM is one tested option.
+
+These results depend on the tasks and providers. See the [research comparisons](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/portable.md), [MiniCPM review tests](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/minicpm-review.md) and [review with proposed files](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/review-context.md) for methods and limitations.
+
+### Context and provider access
 
 Each worker starts a fresh conversation with its assignment, the request, and the enabled built-in read-only tools. Later stages also receive the handoff. Workers share the project directory. Each configured model provider receives the request and any project content its worker reads. For local-only inference, choose local models for the orchestrator, worker default, and any category overrides. Let the final patch reviewer inherit the orchestrator or select a local reviewer. Leave worker escalation off or select a local escalation model.
 

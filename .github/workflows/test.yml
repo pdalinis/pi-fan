@@ -12,10 +12,11 @@ jobs:
           node-version: '22.19.0'
       - run: npm install --global @earendil-works/pi-coding-agent@1.10.0
       - run: npm test
-      - name: Check sharing benchmarks offline
+      - name: Check benchmarks offline
         run: |
           node --test benchmark/auto_coordination.test.js benchmark/early_lead.test.js
           python3 -B -m unittest discover -s benchmark
           python3 -B benchmark/analyze_auto_planner.py > /dev/null
           python3 -B benchmark/analyze_auto_workers.py > /dev/null
           python3 -B benchmark/analyze_early_lead.py > /dev/null
+          python3 -B benchmark/analyze_review_context.py > /dev/null

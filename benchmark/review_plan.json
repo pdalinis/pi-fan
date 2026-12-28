@@ -1,0 +1,41 @@
+{
+  "mode": "research",
+  "tasks": [
+    {
+      "label": "Q1 target rejection",
+      "task": "Research how target() in patches.js rejects traversal and symlinks. Locate the function, identify the validation logic (path traversal, absolute paths, symlink following), and cite file:line references. Check test/patches.test.js for corresponding tests. Deliver numbered answer 1.",
+      "category": "research",
+      "stage": 1
+    },
+    {
+      "label": "Q2 combineProposals ambiguity",
+      "task": "Research combineProposals() in patches.js: how it detects ambiguous oldText (multiple matches) and overlapping edits (range intersections). Cite file:line references. Check test/patches.test.js for coverage. Deliver numbered answer 2.",
+      "category": "research",
+      "stage": 1
+    },
+    {
+      "label": "Q3 checkPatch file properties",
+      "task": "Research checkPatch() in patches.js: which two file properties it compares before applying a patch (e.g., stat size/mtime, hash, or similar). Cite file:line references. Check test/patches.test.js. Deliver numbered answer 3.",
+      "category": "research",
+      "stage": 1
+    },
+    {
+      "label": "Q4 snapshot encoding/NUL",
+      "task": "Research snapshot() in patches.js: what it rejects about text encoding and NUL bytes (e.g., invalid UTF-8, NUL termination, binary detection). Cite file:line references. Check test/patches.test.js. Deliver numbered answer 4.",
+      "category": "research",
+      "stage": 1
+    },
+    {
+      "label": "Q5 replacement read/creation conflict",
+      "task": "Research how a replacement is tied to a worker's read and when creation conflict occurs in patches.js. Cite file:line references. Check test/patches.test.js. Deliver numbered answer 5.",
+      "category": "research",
+      "stage": 1
+    },
+    {
+      "label": "Q6 stale preview test",
+      "task": "Research the stale preview test in test/patches.test.js: what it changes and what it asserts about the other target. Cite file:line references. Deliver numbered answer 6.",
+      "category": "research",
+      "stage": 1
+    }
+  ]
+}

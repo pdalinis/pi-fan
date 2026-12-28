@@ -1,0 +1,12 @@
+{"passed": false, "docs": false, "log": "No approved preview", "case": "limit.js", "pair": "A"}
+{"passed": true, "docs": true, "log": "", "case": "limit.js", "pair": "C"}
+{"passed": false, "docs": true, "log": "timeout", "case": "limit.js", "pair": "D"}
+{"passed": true, "docs": true, "log": "", "case": "retry.js", "pair": "C"}
+{"passed": true, "docs": true, "log": "", "case": "retry.js", "pair": "D"}
+{"passed": false, "docs": false, "log": "No approved preview", "case": "retry.js", "pair": "A"}
+{"passed": true, "docs": true, "log": "", "case": "markup.py", "pair": "D"}
+{"passed": true, "docs": true, "log": "", "case": "markup.py", "pair": "A"}
+{"passed": true, "docs": true, "log": "", "case": "markup.py", "pair": "C"}
+{"passed": false, "docs": false, "log": "No approved preview", "case": "shlex.go", "pair": "A"}
+{"passed": true, "docs": true, "log": "ok  \tcommand-line-arguments\t0.207s\n", "case": "shlex.go", "pair": "D"}
+{"passed": false, "docs": false, "log": "No approved preview", "case": "shlex.go", "pair": "C"}

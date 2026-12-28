@@ -40,7 +40,7 @@ def sonnet_setup():
 
 
 def trial(question, *, share=False, planner_only=False, sharing_mode=None, fixture=None,
-          fixed_plan=None, transform=None, model_setup=local_setup):
+          fixed_plan=None, transform=None, model_setup=local_setup, reviewer_setup=None, escalate=False, pin_code=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         work = root / "work"
@@ -54,6 +54,26 @@ def trial(question, *, share=False, planner_only=False, sharing_mode=None, fixtu
         profile.mkdir()
         provider_name, model_id, provider, credentials = model_setup()
         providers = {provider_name: provider}
+        if (escalate or pin_code) and not reviewer_setup:
+            raise ValueError("Worker routing requires a reviewer profile")
+        if reviewer_setup:
+            import sqlite3
+            from contextlib import closing
+            name, reviewer, remote, keys = reviewer_setup()
+            assert name not in providers
+            providers[name] = remote
+            credentials.update(keys)
+            settings = {"patchReviewModel": name + "/" + reviewer}
+            if escalate:
+                settings.update(escalationModel=settings["patchReviewModel"], routeComplex=False)
+            if pin_code:
+                settings["category:code"] = settings["patchReviewModel"]
+            config = profile / "pi-fan"
+            config.mkdir()
+            with closing(sqlite3.connect(config / "settings.sqlite")) as db:
+                db.execute("CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
+                db.execute("INSERT INTO settings VALUES (1, ?)", (json.dumps(settings),))
+                db.commit()
         (profile / "models.json").write_text(json.dumps({"providers": providers}))
         shutil.copy("patches.js", root)
         (root / "package.json").write_text('{"type":"module"}')

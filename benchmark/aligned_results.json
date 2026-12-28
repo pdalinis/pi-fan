@@ -1,0 +1,50 @@
+[
+  {
+    "style": "aligned",
+    "workers": {
+      "seconds": 165.41,
+      "calls": 26,
+      "tokens": 66166,
+      "tools": 35,
+      "output": 4577,
+      "cached": 35875
+    },
+    "review": {
+      "seconds": 32.4,
+      "calls": 1,
+      "tokens": 2617
+    },
+    "review_answer": "1. **target() rejection (patches.js):** Rejects absolute names via `isAbsolute(name)` before any filesystem access; rejects traversal via empty, `\".\"`, `\"..\"`, or `\".git\"` path segments; rejects symlinks by `lstatSync` per component throwing `\"Symlink in patch path: \" + name`.\n\n2. **combineProposals ambiguity (patches.js):** Finds `oldText` via `text.indexOf`; if `start<0` it throws `'oldText was not found'`, and if a second match exists it throws `'matches multiple locations'` with a 640-char excerpt. Overlaps are checked against per-file ranges: if `start<r.end && end>r.start` it throws `'Overlapping edits ... at line ...'`, unless the edit equals an existing range's `start,end,text`, in which case it skips.\n\n3. **checkPatch file properties (patches.js):** Compares each file's **hash** (`now?.hash !== base?.hash`) and its **executable** flag (`now?.executable !== base?.executable`), throwing if either differs.\n\n4. **snapshot encoding/NUL (patches.js):** Rejects files whose UTF-8-decoded text contains a NUL character, throwing `Expected UTF-8 text`; also rejects files whose UTF-8 round-trip does not match the original bytes (invalid/non-UTF-8 text).\n\n5. **replacement read/creation conflict (patches.js):** A replace is tied to a worker's read: `combineProposals` snapshots the file and requires `proposal.hashes[path]` to equal that snapshot hash, else throws `'Read the current version...'`. Creation conflicts when `file.source` is truthy (file already exists) or another proposal already set `file.created` for that path.\n\n6. **stale preview test (test/patches.test.js):** Writes `\"user change\"` into the `\"new\"` file, making that create target stale, then asserts `checkPatch(preview, true)` throws `/changed since preview/`. It asserts the other target, `\"a file.txt\"`, still contains `\"first\"` via `assert.match(readFileSync(file, \"utf8\"), /first/)`, proving the stale preview blocks every edit even when another target remains applicable.",
+    "review_words": 254,
+    "candidate": "1. `patches.js` target() rejects absolute names via isAbsolute(name) before any filesystem access. target() rejects traversal via empty, \".\", \"..\", or \".git\" path segments, and rejects symlinks by lstatSync per component throwing \"Symlink in patch path: \" + name.\n2. `patches.js` combineProposals finds oldText via text.indexOf; if start<0 or a second match exists it throws 'oldText was not found' or 'matches multiple locations' with a 640-char excerpt. Overlaps are checked against per-file ranges; if start<r.end && end>r.start it throws 'Overlapping edits ... at line ...' unless the edit equals an existing range's start,end,text, in which case it skips.\n3. `patches.js` checkPatch compares each file's hash: now?.hash !== base?.hash throws if the recorded hash differs. checkPatch compares each file's executable flag: now?.executable !== base?.executable throws if it differs.\n4. `patches.js` snapshot rejects files whose UTF-8-decoded text contains a NUL character, throwing Expected UTF-8 text. snapshot also rejects files whose UTF-8 round-trip does not match original bytes, catching invalid or non-UTF-8 text.\n5. `patches.js` A replace is tied to a worker's read: combineProposals snapshots the file and requires proposal.hashes[path] to equal that snapshot hash, else it throws 'Read the current version...'. Creation conflicts when the file already exists (file.source truthy) or another proposal already set file.created for that path.\n6. `test/patches.test.js` The stale preview test writes \"user change\" into the \"new\" file, making that create target stale, then asserts checkPatch(preview, true) throws /changed since preview/. It asserts the other target, \"a file.txt\", still contains \"first\" via assert.match(readFileSync(file, \"utf8\"), /first/), proving the stale preview blocks every edit even when another target is still applicable.",
+    "candidate_words": 260,
+    "validation_seconds": 0.00012504200276453048,
+    "errors": [
+      "answer reaches 250 words"
+    ],
+    "route": "review"
+  },
+  {
+    "style": "plain",
+    "workers": {
+      "seconds": 189.97,
+      "calls": 26,
+      "tokens": 70132,
+      "tools": 37,
+      "output": 5118,
+      "cached": 37497
+    },
+    "review": {
+      "seconds": 29.4,
+      "calls": 1,
+      "tokens": 2442
+    },
+    "review_answer": "1. **target (patches.js):** Rejects non-string, absolute, control-char, and empty/`.`/`..`/`.git` path components by throwing `Expected a project-relative file path`; it `lstatSyncs` each joined component and throws `Symlink in patch path` on symlinks.\n\n2. **combineProposals (patches.js):** Uses `text.indexOf(e.oldText)`; `start<0` means not found, and a second match after `start+1` means multiple locations, recording an excerpt and `anchorPaths`. It checks each new range against prior ranges with `start<r.end && end>r.start`; an exact duplicate range and `newText` is skipped, otherwise it throws `overlapping edits` with line and worker.\n\n3. **checkPatch (patches.js):** Compares each file's **hash** against the preview baseline before applying, and also compares each file's **executable flag**; any mismatch throws `File changed since preview`.\n\n4. **snapshot (patches.js):** Rejects any file whose UTF-8-decoded text contains a NUL byte, and rejects files whose bytes do not round-trip as UTF-8 text.\n\n5. **replacement read / creation conflict (patches.js):** A replace edit is tied to a worker's read because `combineProposals` compares `proposal.hashes.get(e.path)` against the snapshot hash; a mismatched read hash throws `Read the current version.` Creation conflicts when a file already exists or a proposal already created that path; `combineProposals` throws `Creation conflicts`.\n\n6. **stale preview test (test/patches.test.js):** Writes `\"user change\"` into the newly created `\"new\"` file, then asserts `checkPatch(preview, true)` throws `/changed since preview/`. It asserts the other target `\"a file.txt\"` still contains `\"first\"` and that a subsequent `combineProposals` on `\"first\"` throws `/Read the current version/`.\n\nAll six worker findings are complete (`gap:false`); no follow-ups are needed.",
+    "review_words": 240,
+    "candidate": "1. `patches.js` target rejects non-string, absolute, control-char, and empty/. /.. /.git path components by throwing Expected a project-relative file path. target lstatSyncs each joined component and throws Symlink in patch path when a symbolic link is encountered.\n2. `patches.js` It uses text.indexOf(e.oldText); start<0 means not found, and a second match after start+1 means multiple locations, recording an excerpt and anchorPaths. It checks each new range against prior ranges with start<r.end && end>r.start; exact duplicate range and newText is skipped, otherwise throws overlapping edits with line and worker.\n3. `patches.js` checkPatch compares each file's hash against the preview baseline before applying. It also compares each file's executable flag; any mismatch throws File changed since preview.\n4. `patches.js` snapshot rejects any file whose UTF-8-decoded text contains a NUL byte. snapshot also rejects files whose bytes do not round-trip as UTF-8 text.\n5. `patches.js` A replace edit is tied to a worker's read because combineProposals compares proposal.hashes.get(e.path) against the snapshot hash; mismatched read hash throws Read the current version. Creation conflicts when a file already exists or a proposal already created that path; combineProposals throws Creation conflicts with an existing file or proposal.\n6. `test/patches.test.js` The stale preview test writes \"user change\" into the newly created \"new\" file, then asserts checkPatch(preview, true) throws /changed since preview/. It asserts the other target \"a file.txt\" still contains \"first\" and that a subsequent combineProposals on \"first\" throws /Read the current version/.",
+    "candidate_words": 235,
+    "validation_seconds": 8.279099711216986e-05,
+    "errors": [],
+    "route": "direct"
+  }
+]

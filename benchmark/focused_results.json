@@ -1,0 +1,355 @@
+{
+  "tasks": {
+    "usage": {
+      "sonnet_parent": {
+        "phase_tokens": {
+          "planning": 1843,
+          "worker": 41939,
+          "synthesis": 2819
+        },
+        "reads": 7,
+        "report_count": 6,
+        "blocked": 0,
+        "gaps": 0,
+        "case": "usage",
+        "mode": "sonnet_parent",
+        "seconds": 164.0,
+        "calls": 22,
+        "phases": {
+          "planning": 1,
+          "worker": 20,
+          "synthesis": 1
+        },
+        "schema_calls": 6,
+        "route": "finding or citation",
+        "input": 24478,
+        "output": 4988,
+        "cacheRead": 17135,
+        "cacheWrite": 0,
+        "totalTokens": 46601,
+        "tools": 20,
+        "words": 192,
+        "done": 6,
+        "retries": 0,
+        "warning": false,
+        "answer": "1. Package name: `@pdalinis/pi-fan`; minimum Node version: `>=22.19.0` (package.json \"engines.node\").\n2. Module type: `\"type\": \"module\"` (ESM); Pi extension entry point: `\"pi.extensions\": [\"./index.js\"]` (package.json); README also notes loading a local checkout via `pi --no-extensions -e ./index.js`.\n3. Sharing is **off by default** \u2014 each stage (and correction/follow-up batch) starts fresh per README's \"Share findings during a run\" section. Only workers within the **same stage and batch** can share a board; their configured providers can see each other's assignments and notes.\n4. README (\"Share findings during a run\" section) recommends notes of **320 characters or fewer**; notes are automatically cut at **1,024 Unicode code points**.\n5. Peers receive the latest changed note **once, on their next model call** (including if they start from the queue), per README. A note update **cannot interrupt** an in-progress response and **cannot reopen a completed/finished assignment**.\n6. Per README's \"Models and context\" section, tool history is shortened once estimated usage reaches **~80% of context capacity**; when shortening, **recent excerpts** are prioritized (kept), while older content is truncated.\n\nAll six workers reported complete, internally consistent findings with explicit file/section references and no flagged gaps \u2014 no follow-up queries are needed.",
+        "estimated_usd": 0.019268,
+        "models": {
+          "litellm/claude-sonnet-5": {
+            "model": "litellm/claude-sonnet-5",
+            "calls": 2,
+            "tokens": 4662,
+            "cost": 0.019268,
+            "unpriced": 0,
+            "purposes": {
+              "planning": {
+                "calls": 1,
+                "cost": 0.009254
+              },
+              "synthesis": {
+                "calls": 1,
+                "cost": 0.010013999999999999
+              }
+            },
+            "local": false
+          },
+          "local/minicpm5-15b-q5": {
+            "model": "local/minicpm5-15b-q5",
+            "calls": 20,
+            "tokens": 41939,
+            "cost": 0,
+            "unpriced": 0,
+            "purposes": {
+              "worker": {
+                "calls": 20,
+                "cost": 0
+              }
+            },
+            "local": false
+          }
+        },
+        "followups": [],
+        "followup_seconds": 0.0,
+        "workers_recalled": 0
+      },
+      "focused": {
+        "phase_tokens": {
+          "planning": 1826,
+          "worker": 32796,
+          "synthesis": 2652
+        },
+        "reads": 7,
+        "report_count": 6,
+        "blocked": 0,
+        "gaps": 0,
+        "case": "usage",
+        "mode": "focused",
+        "seconds": 127.15,
+        "calls": 19,
+        "phases": {
+          "planning": 1,
+          "worker": 17,
+          "synthesis": 1
+        },
+        "schema_calls": 6,
+        "route": "finding or citation",
+        "input": 19642,
+        "output": 4146,
+        "cacheRead": 13486,
+        "cacheWrite": 0,
+        "totalTokens": 37274,
+        "tools": 13,
+        "words": 178,
+        "done": 6,
+        "retries": 0,
+        "warning": false,
+        "answer": "1. Package name is **@pdalinis/pi-fan**, minimum Node version is **>=22.19.0** (package.json engines.node) \u2014 package.json:2,13.\n\n2. Module type is **\"module\"** (ESM); Pi extension entry point is **./index.js** (package.json `pi.extensions`; confirmed by README's `pi --no-extensions -e ./index.js` local-checkout command). No main/exports field exists.\n\n3. Sharing is **off by default** \u2014 each stage, correction batch, and follow-up batch starts fresh. Only workers in the **same stage and batch** share a board; their configured providers see each other's assignments and notes (README.md).\n\n4. Recommended note length is **320 characters or fewer** when a worker replaces its own note; notes are automatically cut at **1,024 Unicode code points** (README.md).\n\n5. Each peer receives the latest changed note **once, on its next model call** (including when starting from the queue). A note **cannot** interrupt an in-progress response or reopen an already-completed assignment (README.md).\n\n6. Tool history is shortened once usage reaches an estimated **80% of capacity**; when shortening occurs, **recent excerpts are prioritized** (README.md).\n\nNo gaps or conflicts found; all six items were fully resolved from package.json and README.md with direct references as above.",
+        "estimated_usd": 0.017852,
+        "models": {
+          "litellm/claude-sonnet-5": {
+            "model": "litellm/claude-sonnet-5",
+            "calls": 2,
+            "tokens": 4478,
+            "cost": 0.017852,
+            "unpriced": 0,
+            "purposes": {
+              "planning": {
+                "calls": 1,
+                "cost": 0.009084
+              },
+              "synthesis": {
+                "calls": 1,
+                "cost": 0.008768
+              }
+            },
+            "local": false
+          },
+          "local/minicpm5-15b-q5": {
+            "model": "local/minicpm5-15b-q5",
+            "calls": 17,
+            "tokens": 32796,
+            "cost": 0,
+            "unpriced": 0,
+            "purposes": {
+              "worker": {
+                "calls": 17,
+                "cost": 0
+              }
+            },
+            "local": false
+          }
+        },
+        "followups": [],
+        "followup_seconds": 0.0,
+        "workers_recalled": 0
+      }
+    },
+    "proposals": {
+      "sonnet_parent": {
+        "phase_tokens": {
+          "planning": 2049,
+          "worker": 44417,
+          "synthesis": 7671,
+          "follow-up": 57704
+        },
+        "reads": 15,
+        "report_count": 12,
+        "blocked": 0,
+        "gaps": 0,
+        "case": "proposals",
+        "mode": "sonnet_parent",
+        "seconds": 670.74,
+        "calls": 44,
+        "phases": {
+          "planning": 1,
+          "worker": 21,
+          "synthesis": 2,
+          "follow-up": 20
+        },
+        "schema_calls": 12,
+        "route": "length",
+        "input": 51281,
+        "output": 21212,
+        "cacheRead": 39348,
+        "cacheWrite": 0,
+        "totalTokens": 111841,
+        "tools": 48,
+        "words": 219,
+        "done": 6,
+        "retries": 0,
+        "warning": false,
+        "answer": "**1.** `patchObject` (patches.js) slices text from the first `{` (`text.indexOf(\"{\")`) to the last `}` (`text.lastIndexOf(\"}\")`). Outside that range, any `[` or `]` disqualifies the input, throwing \"Expected a single JSON object\"; invalid JSON inside throws via `JSON.parse`.\n\n**2.** `parseProposal` (patches.js) requires `proposal.rationale` be a non-empty trimmed string and `proposal.edits` be an Array, else throws \"Proposal requires a rationale and an edits array.\" Each edit needs string `path`/`newText` (no NUL byte), and `op` must be \"create\" or \"replace\" (replace needs non-empty `oldText`), else throws \"Invalid edit...\".\n\n**3.** The `git` helper (patches.js) tolerates exit code 1 only for `args[0] === \"diff\"`. Any other nonzero exit (or diff with different codes) throws an Error using trimmed stderr or a default \"Git failed to process the patch\" message.\n\n**4.** `scratch` (patches.js) creates its dir via `mkdtempSync(join(tmpdir(), \"pi-fan-patch-\"))` in the OS temp dir. The callback runs in a try/finally: if it throws, `rmSync(dir, {recursive:true, force:true})` still cleans up, then the error propagates.\n\n**5.** `assignPatchOwners` (patches.js) groups tasks sharing editPaths, sorts member indices ascending, and assigns the lowest-indexed task as owner, merging paths/task text. Other members get their editPaths cleared (emptied) and retain only deliverable findings.\n\n**6.** In test/patches.test.js, the owner's `editPaths` become `[\"count-lines.js\",\"README.md\"]` (asserted via Set equality, line ~88). The \"Cover empty input\" task (editPaths `count-lines.test.js`) remains unchanged, asserted equal to `plan[3]` (line ~94).",
+        "estimated_usd": 0.038104,
+        "models": {
+          "litellm/claude-sonnet-5": {
+            "model": "litellm/claude-sonnet-5",
+            "calls": 3,
+            "tokens": 9720,
+            "cost": 0.038104,
+            "unpriced": 0,
+            "purposes": {
+              "planning": {
+                "calls": 1,
+                "cost": 0.011026
+              },
+              "synthesis": {
+                "calls": 2,
+                "cost": 0.027077999999999998
+              }
+            },
+            "local": false
+          },
+          "local/minicpm5-15b-q5": {
+            "model": "local/minicpm5-15b-q5",
+            "calls": 41,
+            "tokens": 102121,
+            "cost": 0,
+            "unpriced": 0,
+            "purposes": {
+              "worker": {
+                "calls": 21,
+                "cost": 0
+              },
+              "follow-up": {
+                "calls": 20,
+                "cost": 0
+              }
+            },
+            "local": false
+          }
+        },
+        "followups": [
+          {
+            "followup": true,
+            "error": "Answer lacks direct code quote with line numbers for patchObject's brace logic.",
+            "guidance": "Quote the exact lines (with line numbers) from patches.js showing the first '{' / last '}' extraction and the check for '[' or ']' outside the braces."
+          },
+          {
+            "followup": true,
+            "error": "Answer lacks direct code quote with line numbers for parseProposal's rationale/edits validation.",
+            "guidance": "Quote the exact lines (with line numbers) from patches.js showing the rationale and edits validation checks and their thrown error messages."
+          },
+          {
+            "followup": true,
+            "error": "Answer lacks direct code quote with line numbers for the git exit code handling.",
+            "guidance": "Quote the exact lines (with line numbers) from patches.js showing the git() function's exit code check for 'diff' and the error thrown for other nonzero exits."
+          },
+          {
+            "followup": true,
+            "error": "Answer lacks direct code quote with line numbers for scratch's directory creation and cleanup-on-throw logic.",
+            "guidance": "Quote the exact lines (with line numbers) from patches.js showing mkdtempSync call and the try/finally block handling callback errors and rmSync cleanup."
+          },
+          {
+            "followup": true,
+            "error": "Answer lacks direct code quote with line numbers for assignPatchOwners owner selection and member reassignment.",
+            "guidance": "Quote the exact lines (with line numbers) from patches.js showing the grouping/sorting logic that picks the owner and the code that clears editPaths for other members."
+          },
+          {
+            "followup": true,
+            "error": "Answer lacks direct code quote with line numbers from the test file for the linked-files test case.",
+            "guidance": "Quote the exact lines (with line numbers) from test/patches.test.js showing the assertion of owner.editPaths equaling the two paths and the assertion that the unchanged task's editPaths remain the same."
+          }
+        ],
+        "followup_seconds": 361.169,
+        "workers_recalled": 6
+      },
+      "focused": {
+        "phase_tokens": {
+          "planning": 2026,
+          "worker": 39711,
+          "synthesis": 3756
+        },
+        "reads": 6,
+        "report_count": 6,
+        "blocked": 0,
+        "gaps": 0,
+        "case": "proposals",
+        "mode": "focused",
+        "seconds": 190.84,
+        "calls": 22,
+        "phases": {
+          "planning": 1,
+          "worker": 20,
+          "synthesis": 1
+        },
+        "schema_calls": 6,
+        "route": "length",
+        "input": 21603,
+        "output": 6732,
+        "cacheRead": 17158,
+        "cacheWrite": 0,
+        "totalTokens": 45493,
+        "tools": 16,
+        "words": 254,
+        "done": 6,
+        "retries": 0,
+        "warning": false,
+        "answer": "All six workers returned consistent, specific findings with no conflicts or gaps needing resolution.\n\n1. **patchObject braces** (patches.js): Uses `text.indexOf(\"{\")` for the first brace and `text.lastIndexOf(\"}\")` for the last, slicing between them for JSON.parse. Outside characters disqualifying input: any `[` or `]` appearing before the first `{` or after the last `}` (checked via regex), plus missing `{`, misplaced `}`, or invalid JSON \u2014 all throw \"Expected a single JSON object.\"\n\n2. **parseProposal** (patches.js): `rationale` must be a string that trims to non-empty (else throws). `edits` must be an Array (else same error: \"Proposal requires a rationale and an edits array.\"). Each edit additionally needs valid path/newText strings, no null bytes, and proper op/oldText rules.\n\n3. **git exit code** (patches.js): Uses `spawnSync`. Exit code 1 is tolerated only for `git diff` commands. Any other nonzero status throws an Error using stderr or a default message; spawn errors also throw.\n\n4. **scratch** (patches.js): Creates directory via `mkdtempSync(join(tmpdir(), \"pi-fan-patch-\"))` under OS temp dir. If the callback throws, a `finally` block still runs `rmSync(dir, {recursive:true, force:true})` for cleanup, then rethrows the error.\n\n5. **assignPatchOwners** (patches.js): Builds transitive groups of tasks sharing files; for groups \u22652 members, picks the member with lowest original index as owner, who receives all combined paths/task text. Other members get `editPaths: []`, `deliverable: \"findings\"`, and rewritten inspect-only task text. Single-member groups are untouched.\n\n6. **Linked files test** (test/patches.test.js, \"keeps the configured team while assigning linked files to one author\"): Owner receives `[\"count-lines.js\", \"README.md\"]`. The unchanged task is `plan[3]` (\"Cover empty input\", editPaths `[\"count-lines.test.js\"]`).",
+        "estimated_usd": 0.0239,
+        "models": {
+          "litellm/claude-sonnet-5": {
+            "model": "litellm/claude-sonnet-5",
+            "calls": 2,
+            "tokens": 5782,
+            "cost": 0.023899999999999998,
+            "unpriced": 0,
+            "purposes": {
+              "planning": {
+                "calls": 1,
+                "cost": 0.010796
+              },
+              "synthesis": {
+                "calls": 1,
+                "cost": 0.013104
+              }
+            },
+            "local": false
+          },
+          "local/minicpm5-15b-q5": {
+            "model": "local/minicpm5-15b-q5",
+            "calls": 20,
+            "tokens": 39711,
+            "cost": 0,
+            "unpriced": 0,
+            "purposes": {
+              "worker": {
+                "calls": 20,
+                "cost": 0
+              }
+            },
+            "local": false
+          }
+        },
+        "followups": [],
+        "followup_seconds": 0.0,
+        "workers_recalled": 0
+      }
+    }
+  },
+  "totals": {
+    "sonnet_parent": {
+      "seconds": 834.74,
+      "calls": 66,
+      "tools": 68,
+      "totalTokens": 158442,
+      "estimated_usd": 0.057372,
+      "workers_recalled": 6,
+      "input": 75759,
+      "output": 26200,
+      "cacheRead": 56483,
+      "followup_seconds": 361.169
+    },
+    "focused": {
+      "seconds": 317.99,
+      "calls": 41,
+      "tools": 29,
+      "totalTokens": 82767,
+      "estimated_usd": 0.041752,
+      "workers_recalled": 0,
+      "input": 41245,
+      "output": 10878,
+      "cacheRead": 30644,
+      "followup_seconds": 0.0
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "slug": {
+    "upstream": true,
+    "hidden": false,
+    "passed": false,
+    "docs": false,
+    "log": "..................................................................................\n----------------------------------------------------------------------\nRan 82 tests in 0.002s\n\nOK\nTraceback (most recent call last):\n  File \"/private/var/folders/g2/20290_9915j1v3p35z7q4h7h0000gn/T/tmpiz71zn9x/repo/slug_repo.py\", line 6, in <module>\n    assert slugify(\"!!!\", fallback=fallback, max_length=2, separator=\"_\") == fallback\n           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: slugify() got an unexpected keyword argument 'fallback'\n"
+  },
+  "pflag": {
+    "upstream": true,
+    "hidden": false,
+    "passed": false,
+    "docs": false,
+    "log": "ok  \tgithub.com/spf13/pflag\t0.221s\n--- FAIL: TestFanMutation (0.00s)\n    pflag_repo_test.go:42: GetSlice alias slice\nFAIL\nFAIL\tgithub.com/spf13/pflag\t0.160s\nFAIL\n"
+  }
+}

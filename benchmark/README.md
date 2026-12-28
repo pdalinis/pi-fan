@@ -1,3 +1,11 @@
+# Final patch review
+
+[Cross-model review and worker tests](../docs/benchmarks/portable.md) compare Nano and Sonnet on executable examples, code patches and end-to-end research.
+
+[MiniCPM and Sonnet](../docs/benchmarks/minicpm-review.md) compares the two reviewers on the same patch pairs. Verify local results with `python3 -B benchmark/analyze_minicpm_review.py`.
+
+[Proposed file context](../docs/benchmarks/review-context.md) compares the default diff with the opt-in `/fan --review-source` flag. Run `python3 -B benchmark/analyze_review_context.py` to verify the saved release evidence offline.
+
 # Worker sharing benchmarks for pi-fan 0.4.0
 
 The 220 scored trials cover three questions. Each linked report includes methods, limitations and commands for repeating the experiment.

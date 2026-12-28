@@ -1,0 +1,70 @@
+[
+  {
+    "style": "proposals",
+    "workers": {
+      "seconds": 203.78,
+      "calls": 24,
+      "tokens": 65852,
+      "tools": 33,
+      "output": 5828,
+      "cached": 34056
+    },
+    "review": {
+      "seconds": 45.02,
+      "calls": 1,
+      "tokens": 3040
+    },
+    "review_answer": "1. **patchObject (patches.js):** The input is delimited by the opening brace found with `text.indexOf(\"{\")` and the closing brace found with `text.lastIndexOf(\"}\")`, requiring `first >= 0` and `last > first`, then parsed via `text.slice(first, last + 1)`. Outside characters: `!/[[\\]]/.test(text.slice(0, first) + text.slice(last + 1))` rejects the input if either the text before the first brace or the text after the last brace contains a square bracket; any other outside characters are allowed.\n\n2. **parseProposal (patches.js):** At the top level, `rationale` must be a string, non-empty after trimming. `edits` must be an array; each edit must have a string `path`, and `op` must be `create` or `replace`, with a non-empty string `oldText` for `replace`.\n\n3. **git (patches.js):** Nonzero exit 1 is tolerated only for `git diff`, returning stdout when `args[0]` is `diff` and status is 1. All other nonzero exits throw an `Error` using stderr or \"Git failed to process the patch.\"\n\n4. **scratch (patches.js):** Creates its directory via `mkdtempSync(join(tmpdir(), \"pi-fan-patch-\"))`. If the callback throws, the `finally` block still runs `rmSync(dir, { recursive: true, force: true })` to delete the directory; the error then propagates to the caller.\n\n5. **assignPatchOwners (patches.js):** The author is the smallest-index member of each connected group of tasks sharing edit paths; the owner keeps all paths and a combined coordinated proposal task. Other members lose their edit paths, get deliverable findings, and have their task rewritten to inspect the baseline and report constraints for the reviewer.\n\n6. **Linked files test (test/patches.test.js):** The owner (`plan[0]`, task \"Implement --json\") receives the two paths `count-lines.js` and `README.md`. The task \"Cover empty input\" (`plan[3]`) stays unchanged, with its `editPaths [\"count-lines.test.js\"]` and task string preserved by `assignPatchOwners`.",
+    "review_words": 276,
+    "candidate": "2. `patches.js` parseProposal requires rationale to be a string, non-empty after trimming, at the top level of the proposal object. It also requires edits to be an array; each edit must have a string path, and op must be create or replace with a non-empty string oldText for replace.\n3. `patches.js` git tolerates nonzero exit 1 only for git diff, returning stdout when args[0] is diff and status is 1. All other nonzero exits throw an Error using stderr or Git failed to process the patch.\n4. `patches.js` scratch creates its directory via mkdtempSync(join(tmpdir(), \"pi-fan-patch-\")), an OS temp dir with prefix pi-fan-patch-. If the callback throws, the finally block still runs rmSync(dir, { recursive: true, force: true }) to delete the directory; the error then propagates to the caller.\n5. `patches.js` Author is the smallest-index member of each connected group of tasks sharing edit paths; owner keeps all paths and a combined coordinated proposal task. Other members lose their edit paths, get deliverable findings, and have their task rewritten to inspect the baseline and report constraints for the reviewer.\n6. `test/patches.test.js` The owner (plan[0], task \"Implement --json\") receives the two paths count-lines.js and README.md. The task \"Cover empty input\" (plan[3]) stays unchanged; its editPaths [\"count-lines.test.js\"] and task string are preserved by assignPatchOwners.",
+    "candidate_words": 212,
+    "validation_seconds": 0.00013666700397152454,
+    "errors": [
+      "Q1 invalid JSON"
+    ],
+    "route": "review",
+    "always_review": {
+      "seconds": 248.8,
+      "calls": 25,
+      "tokens": 68892
+    },
+    "routed": {
+      "seconds": 248.80013666700398,
+      "calls": 25,
+      "tokens": 68892
+    }
+  },
+  {
+    "style": "usage",
+    "workers": {
+      "seconds": 108.14,
+      "calls": 21,
+      "tokens": 48155,
+      "tools": 27,
+      "output": 2635,
+      "cached": 25747
+    },
+    "review": {
+      "seconds": 12.17,
+      "calls": 1,
+      "tokens": 1715
+    },
+    "review_answer": "1. **package.json** \u2014 npm package name is `@pdalinis/pi-fan`; minimum Node version is `>=22.19.0` (`engines.node`), matching README's Node.js 22.19 or later requirement.\n2. **package.json** \u2014 declares `type: module` (ES module); Pi extension entry point is `./index.js` under the `pi.extensions` array.\n3. **README.md** \u2014 sharing is **off by default**; only workers in the same stage and batch share a board, and their configured providers can receive each other's assignments and notes.\n4. **README.md** \u2014 recommended note length is **320 characters or fewer**; notes are automatically cut at **1,024 Unicode code points**.\n5. **README.md** \u2014 peers receive the latest changed note on their next model call, including when starting from the queue; a note **cannot** interrupt a response or reopen a completed assignment.\n6. **README.md** \u2014 tool history is shortened at an estimated **80% of capacity**; **recent excerpts** are prioritized.\n\nAll six workers reported no gaps (`gap:false`), and sources are identified as `package.json` (Q1\u2013Q2) and `README.md` (Q3\u2013Q6). No follow-ups are required.",
+    "review_words": 158,
+    "candidate": "1. `package.json` npm package name declared is @pdalinis/pi-fan. Minimum Node version declared is >=22.19.0 per engines.node, matching README's Node.js 22.19 or later requirement.\n2. `package.json` Declares type module, making this an ES module package. Pi extension entry point is ./index.js under the pi.extensions array.\n3. `README.md` Sharing is off by default; each stage starts fresh, as do correction and follow-up batches. Only workers in the same stage and batch share a board; their configured providers can receive each other's assignments and notes.\n4. `README.md` Aim for 320 characters or fewer when workers submit notes. Pi-fan automatically cuts notes to 1,024 Unicode code points.\n5. `README.md` Peers see the latest changed note once on their next model call, including when starting from the queue. A note cannot interrupt a response or reopen a finished assignment.\n6. `README.md` At an estimated 80% of capacity, pi-fan shortens text tool history. Recent excerpts are the ones prioritized when tool history is shortened.",
+    "candidate_words": 158,
+    "validation_seconds": 0.00012604199582710862,
+    "errors": [],
+    "route": "direct",
+    "always_review": {
+      "seconds": 120.31,
+      "calls": 22,
+      "tokens": 49870
+    },
+    "routed": {
+      "seconds": 108.14012604199583,
+      "calls": 21,
+      "tokens": 48155
+    }
+  }
+]

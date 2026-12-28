@@ -1,0 +1,8 @@
+{"index": 0, "case": "keys.py", "planner": "nano/gpt-5.4-nano", "passed": true, "docs": true, "log": ""}
+{"index": 1, "case": "keys.py", "planner": "litellm/claude-sonnet-5", "passed": true, "docs": true, "log": ""}
+{"index": 2, "case": "lru.go", "planner": "litellm/claude-sonnet-5", "passed": true, "docs": true, "log": "ok  \tcommand-line-arguments\t0.289s\n"}
+{"index": 3, "case": "lru.go", "planner": "nano/gpt-5.4-nano", "passed": true, "docs": true, "log": "ok  \tcommand-line-arguments\t0.189s\n"}
+{"index": 4, "case": "lru.go", "planner": "nano/gpt-5.4-nano", "passed": true, "docs": true, "log": "ok  \tcommand-line-arguments\t0.192s\n"}
+{"index": 5, "case": "lru.go", "planner": "litellm/claude-sonnet-5", "passed": true, "docs": true, "log": "ok  \tcommand-line-arguments\t0.189s\n"}
+{"index": 6, "case": "keys.py", "planner": "litellm/claude-sonnet-5", "passed": false, "docs": true, "log": "Traceback (most recent call last):\n  File \"/private/var/folders/g2/20290_9915j1v3p35z7q4h7h0000gn/T/tmpkn6rstrl/keys_test.py\", line 6, in <module>\n    assert 'make_key' in keys.__all__\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError\n"}
+{"index": 7, "case": "keys.py", "planner": "nano/gpt-5.4-nano", "passed": true, "docs": true, "log": ""}

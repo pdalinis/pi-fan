@@ -23,6 +23,8 @@ class FixtureProvider(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         tools = {item["function"]["name"] for item in body.get("tools", [])}
         messages = body["messages"]
+        if "submit_patch_review" not in tools:
+            assert "proposedSource" not in json.dumps(messages)
         user_content = next(m["content"] for m in messages if m["role"] == "user")
         user_text = user_content if isinstance(user_content, str) else user_content[0]["text"]
         prompt = str(messages)
@@ -68,6 +70,7 @@ class FixtureProvider(BaseHTTPRequestHandler):
             answer = json.dumps({"mode": "patch", "tasks": [{"label": "Author", "task": "Update the marker"}]})
         elif "length fixture" in user_text and "submit_patch_review" in tools:
             assert "+fixed" in user_text
+            assert "proposedSource" not in json.loads(user_text)
             answer = json.dumps({"summary": "Checked repaired proposal.", "revisions": []})
         elif "length fixture" in user_text and "submit_patch_proposal" in tools:
             if body["model"] == "worker":
@@ -97,6 +100,7 @@ class FixtureProvider(BaseHTTPRequestHandler):
             return
         elif "anchor fixture" in user_text and "submit_patch_review" in tools:
             assert "+fixed" in user_text
+            assert "proposedSource" not in json.loads(user_text)
             answer = json.dumps({"summary": "Checked repaired proposal.", "revisions": []})
         elif "Propose changes for your assignment" in prompt:
             reads = sum(m["role"] == "tool" for m in messages)
@@ -144,6 +148,10 @@ class FixtureProvider(BaseHTTPRequestHandler):
             assert body["model"] == "writer"
             assert "The baseline contains two marker lines." in prompt
             review = json.loads(user_text)
+            assert set(review["proposedSource"]) == {"example.txt"}
+            expected = [s[1:] for s in review["diff"].splitlines() if s.startswith("+") and not s.startswith("+++")]
+            assert review["proposedSource"]["example.txt"].splitlines() == expected
+            assert "untrusted post-edit" in prompt
             assert review["workers"][3]["assignment"] == "Inspect proposed formatting"
             assert "Empty model response" in review["workers"][3]["reviewGap"]
             changes = [{"worker": 1, "instruction": "Use the documented value two"}] if "+three" in prompt else []
@@ -440,6 +448,8 @@ class PackageTest(unittest.TestCase):
                 check_sharing("auto", "missing", False)
                 check_sharing("auto", "malformed", False)
                 check_sharing("always", "no", True, "--share")
+                check_sharing("always", "no", True, "--share --review-source")
+                check_sharing("auto", "no", False, "--review-source")
                 check_sharing("never", "yes", False, "--no-share")
                 check_sharing("auto", "yes", True)
                 rpc("prompt", message="/fan-sharing always")
@@ -495,9 +505,11 @@ class PackageTest(unittest.TestCase):
                 source = work / "example.txt"
                 source.write_text("one\nother\n")
                 rpc("prompt", message="/fan-workers 4")
-                rpc("prompt", message="/fan update the example value")
+                rpc("prompt", message="/fan --review-source --no-share update the example value")
                 preview = rpc("get_messages")["messages"][-1]
                 self.assertEqual(preview["details"]["patchReviewer"], "fixture/writer")
+                self.assertEqual(preview["details"]["reviewSourceCount"], 1)
+                self.assertEqual(preview["details"]["question"], "update the example value")
                 by_model = {m["model"]: m for m in preview["details"]["metrics"]["models"]}
                 self.assertEqual(by_model["fixture/worker"]["purposes"]["handoff"]["calls"], 1)
                 self.assertGreater(by_model["fixture/writer"]["purposes"]["patch review"]["cost"], 0)
@@ -555,6 +567,7 @@ class PackageTest(unittest.TestCase):
                 self.assertEqual(source.read_text(), "one\nother\n")
                 rpc("prompt", message="/fan anchor fixture")
                 repaired = rpc("get_messages")["messages"][-1]
+                self.assertNotIn("reviewSourceCount", repaired["details"])
                 author = repaired["details"]["workers"][0]
                 self.assertEqual((author["status"], author["fromModel"], author["model"], author["correctionCount"]),
                                  ("Done", "fixture/worker", "fixture/writer", 2))

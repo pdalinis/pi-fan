@@ -93,3 +93,41 @@ test("keeps the configured team while assigning linked files to one author", () 
   }
   assert.deepEqual(tests, plan[3]);
 });
+
+test("review source is opt-in, reflects all edits and skips newly created files", async t => {
+  const { root, file, replace, proposal } = await fixture(t);
+  const original = readFileSync(file, "utf8");
+  const edits = [proposal(replace("first", "updated"), replace("second", "last"),
+    { op: "create", path: "new.txt", newText: "new file" })];
+  const preview = combineProposals(root, edits);
+  assert.equal(preview.proposedSource, undefined);
+  const expected = { "a file.txt": "local change\nupdated\nlast\n" };
+  const bytes = Buffer.byteLength(JSON.stringify(expected));
+  assert.equal(combineProposals(root, edits, [], bytes - 1).proposedSource, undefined);
+  const withSource = combineProposals(root, edits, [], bytes);
+  assert.deepEqual({ ...withSource.proposedSource }, expected);
+  assert.equal(withSource.diff, preview.diff);
+  assert.equal(readFileSync(file, "utf8"), original);
+  writeFileSync(file, "changed");
+  assert.throws(() => checkPatch(withSource), /changed since preview/);
+});
+
+test("review source bounds escaped UTF-8 across files and safely handles unusual names", async t => {
+  const { root } = await fixture(t);
+  const names = ["large", "__proto__", "same", "last"];
+  const texts = ["a".repeat(4097), '😀"\t', "unchanged", "é"];
+  const { operations, hashes } = proposalReads(root);
+  const edits = [];
+  for (const [i, path] of names.entries()) {
+    const file = join(root, path);
+    writeFileSync(file, "unchanged");
+    await operations.readFile(file);
+    edits.push({ op: "replace", path, oldText: "unchanged", newText: texts[i] });
+  }
+  const sources = budget => combineProposals(root, [{ hashes, edits }], [], budget).proposedSource;
+  const expected = { ["__proto__"]: texts[1], last: texts[3] };
+  const size = Buffer.byteLength(JSON.stringify(expected));
+  assert.deepEqual({ ...sources(9000) }, expected);
+  assert.deepEqual({ ...sources(size) }, expected);
+  assert.deepEqual(Object.keys(sources(size - 1)), ["__proto__"]);
+});

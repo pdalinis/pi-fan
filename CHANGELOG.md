@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.0]
+
+- Use `/fan --review-source` to include the proposed contents of small changed files with the diff for final patch review. The option applies to one request and can send unchanged lines to the review provider. Expanded results show the number of complete files included in the last review.
+- Added model selection guidance and reproducible benchmarks for final review and parallel research. Existing model and sharing defaults are unchanged.
+
 ## [0.4.0]
 
 - Workers can share assignments, status and short findings through an in-memory board. Sharing defaults to `never`. Set `/fan-sharing always` or try `/fan-sharing auto` to let the orchestrator decide during planning. Override one run with `/fan --share` or `/fan --no-share`.

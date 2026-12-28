@@ -1,0 +1,146 @@
+{
+  "usage": {
+    "minicpm5-15b-q5": {
+      "phase_tokens": {
+        "planning": 2016,
+        "worker": 37902,
+        "synthesis": 2120
+      },
+      "reads": 12,
+      "report_count": 6,
+      "blocked": 0,
+      "gaps": 0,
+      "case": "usage",
+      "mode": "bounded",
+      "seconds": 162.24,
+      "calls": 20,
+      "phases": {
+        "planning": 1,
+        "worker": 18,
+        "synthesis": 1
+      },
+      "schema_calls": 6,
+      "route": "length",
+      "input": 25515,
+      "output": 3885,
+      "cacheRead": 12638,
+      "cacheWrite": 0,
+      "totalTokens": 42038,
+      "tools": 21,
+      "words": 139,
+      "done": 6,
+      "retries": 0,
+      "warning": false,
+      "answer": "1. package.json: name field declares @pdalinis/pi-fan; engines.node declares >=22.19.0, corroborated by README.md requiring Node.js 22.19 or later.\n2. package.json: \"type\": \"module\" declares ES module; Pi extension entry point \"pi\": { \"extensions\": [\"./index.js\"] }, confirmed by README.md install instruction \"pi --no-extensions -e ./index.js\".\n3. README.md: sharing is off by default; only workers in the same stage and batch share a board, and their configured providers can receive each other's assignments and notes.\n4. README.md: aim for 320 characters or fewer; Pi-fan automatically cuts notes to 1,024 Unicode code points.\n5. README.md, Share findings during a run: peers receive the latest changed note once on their next model call, including when starting from the queue; a note cannot reopen a completed assignment.\n6. README.md, TheModels and context: at an estimated 80% of capacity, pi-fan shortens text tool history, prioritizing recent excerpts."
+    },
+    "claude-sonnet-5": {
+      "phase_tokens": {
+        "planning": 1921,
+        "worker": 26133,
+        "synthesis": 6501,
+        "follow-up": 13363
+      },
+      "reads": 4,
+      "report_count": 7,
+      "blocked": 0,
+      "gaps": 0,
+      "case": "usage",
+      "mode": "sonnet",
+      "seconds": 32.58,
+      "calls": 20,
+      "phases": {
+        "planning": 1,
+        "worker": 13,
+        "synthesis": 2,
+        "follow-up": 4
+      },
+      "schema_calls": 4,
+      "route": "json",
+      "input": 26438,
+      "output": 4229,
+      "cacheRead": 17251,
+      "cacheWrite": 0,
+      "totalTokens": 47918,
+      "tools": 10,
+      "words": 104,
+      "done": 6,
+      "retries": 0,
+      "warning": false,
+      "answer": "1. **@pdalinis/pi-fan**, Node **\u226522.19.0** (package.json)\n\n2. Module type: **\"module\"** (ESM); Pi extension entry: `\"pi\": {\"extensions\": [\"./index.js\"]}` (package.json)\n\n3. Sharing is **off by default**; enabled per-run via `/fan --share`. Only workers in the **same stage and same batch** share a board \u2014 not role-specific (README.md)\n\n4. Recommended note length: **\u2264320 characters**; auto-cut limit: **1,024 Unicode code points** (README.md)\n\n5. Peers receive the latest changed note **once, on their next model call** (including when starting from the queue); it **cannot** reopen a finished assignment nor interrupt a response (README.md)\n\n6. At an estimated **80% of capacity**, tool history is shortened, prioritizing **recent excerpts** (README.md, ~line 104)",
+      "estimated_usd": 0.098616,
+      "provider_billed_cost": false,
+      "structured_workers": []
+    }
+  },
+  "proposals": {
+    "minicpm5-15b-q5": {
+      "phase_tokens": {
+        "planning": 2575,
+        "worker": 50619,
+        "synthesis": 2551
+      },
+      "reads": 7,
+      "report_count": 6,
+      "blocked": 0,
+      "gaps": 0,
+      "case": "proposals",
+      "mode": "bounded",
+      "seconds": 343.39,
+      "calls": 24,
+      "phases": {
+        "planning": 1,
+        "worker": 22,
+        "synthesis": 1
+      },
+      "schema_calls": 6,
+      "route": "finding or citation",
+      "input": 25599,
+      "output": 9882,
+      "cacheRead": 20264,
+      "cacheWrite": 0,
+      "totalTokens": 55745,
+      "tools": 20,
+      "words": 280,
+      "done": 6,
+      "retries": 0,
+      "warning": false,
+      "answer": "1. patches.js patchObject: first { and last } delimit input; JSON.parse gets slice from first to last plus one, inclusive of both braces; surrounding text before first brace plus after last brace is checked against /[\\[\\]]/, so containing [ or ] fails validation; missing braces or parse failure also throw error.\n\n2. parseProposal: rationale must be a string that trims to non-empty content, else it throws \"Proposal requires a rationale and an edits array\"; edits must be an array, each edit needs string path and newText, no null bytes, and op create or replace with non-empty oldText for replace.\n\n3. patches.js git: tolerates nonzero status 1 only when args[0] is diff, since git diff --no-index returns 1 to signal differences found; other nonzero exits throw Error with trimmed stderr or \"Git failed to process the patch\"; scratch calls fn(dir) and lets git errors propagate after rmSync cleanup.\n\n4. patches.js scratch: creates its directory via mkdtempSync(join(tmpdir(), 'pi-fan-patch-')), a unique temp dir in the OS temp directory, returning its path; if the callback throws, the error propagates uncaught, but the finally block still runs rmSync(dir, { recursive: true, force: true }) so the temp directory is always removed.\n\n5. patches.js assignPatchOwners: for linked tasks it groups shared editPaths, sorts member indices ascending, and picks the lowest-index member as owner, assigning all group paths and a combined coordinated-proposal task; other members have their editPaths emptied, deliverable set to findings, and task text changed to inspect the baseline and report constraints for the final reviewer.\n\n6. test/patches.test.js \"keeps the configured team while assigning linked files to one author\": owner planned[0] receives count-lines.js and README.md; task Cover empty input stays unchanged, asserted by assert.deepEqual(tests, plan[3])."
+    },
+    "claude-sonnet-5": {
+      "phase_tokens": {
+        "planning": 2011,
+        "worker": 45110,
+        "synthesis": 10115
+      },
+      "reads": 5,
+      "report_count": 6,
+      "blocked": 0,
+      "gaps": 0,
+      "case": "proposals",
+      "mode": "sonnet",
+      "seconds": 33.21,
+      "calls": 23,
+      "phases": {
+        "planning": 1,
+        "worker": 20,
+        "synthesis": 2
+      },
+      "schema_calls": 5,
+      "route": "json",
+      "input": 30708,
+      "output": 5941,
+      "cacheRead": 20587,
+      "cacheWrite": 0,
+      "totalTokens": 57236,
+      "tools": 14,
+      "words": 233,
+      "done": 6,
+      "retries": 0,
+      "warning": false,
+      "answer": "**Six findings on pi-fan patches.js:**\n\n1. `patchObject` slices from the first `{` (`text.indexOf(\"{\")`) to the last `}` (`text.lastIndexOf(\"}\")`). It's disqualified if the text outside this span (before the first `{` or after the last `}`) contains a `[` or `]`, failing the regex check and throwing \"Expected a single JSON object.\"\n\n2. `parseProposal` requires `rationale` to be a non-empty (post-trim) string and `edits` to be an `Array`; otherwise it throws \"Proposal requires a rationale and an edits array.\" Individual edit validation happens separately.\n\n3. The `git` helper tolerates exit status `1` only when `args[0] === \"diff\"` (normal for `git diff --no-index` on differing files). Any other nonzero status throws an `Error` using `stderr.trim()` or a fallback message \"Git failed to process the patch.\"\n\n4. `scratch` creates its directory via `mkdtempSync(join(tmpdir(), \"pi-fan-patch-\"))`. It runs the callback in try/finally \u2014 the temp dir is always removed via `rmSync(..., {recursive:true, force:true})`, and if the callback throws, the error still propagates after cleanup (no catch).\n\n5. `assignPatchOwners` groups tasks sharing linked `editPaths`, sorts member indices ascending, and picks `members[0]` (lowest original index) as owner, merging all paths/tasks into it. Other members get `deliverable:\"findings\"`, `editPaths:[]`, and their task text rewritten into an inspection/reporting instruction.\n\n6. In the linked-files test, the owner receives `count-lines.js` and `README.md` (merged across the first three plan entries). The task `{ task: \"Cover empty input\", editPaths: [\"count-lines.test.js\"] }` (plan[3]) stays unchanged, per `assert.deepEqual(tests, plan[3])`.",
+      "estimated_usd": 0.124943,
+      "provider_billed_cost": false,
+      "structured_workers": []
+    }
+  }
+}

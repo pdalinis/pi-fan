@@ -1,0 +1,800 @@
+[
+  {
+    "usage": {
+      "input": 1160,
+      "output": 941,
+      "cacheRead": 4,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2105,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "planning",
+    "model": "local/minicpm5-15b-q5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 196,
+      "output": 55,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1543,
+      "cost": {
+        "input": 0.000392,
+        "output": 0.00055,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0012004,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 202,
+      "output": 55,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1549,
+      "cost": {
+        "input": 0.000404,
+        "output": 0.00055,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0012124,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 187,
+      "output": 72,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1551,
+      "cost": {
+        "input": 0.000374,
+        "output": 0.00072,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0013524,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 275,
+      "output": 52,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1619,
+      "cost": {
+        "input": 0.0005499999999999999,
+        "output": 0.00052,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0013283999999999998,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 256,
+      "output": 52,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1600,
+      "cost": {
+        "input": 0.000512,
+        "output": 0.00052,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0012904,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 269,
+      "output": 108,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1669,
+      "cost": {
+        "input": 0.000538,
+        "output": 0.00108,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0018764,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 760,
+      "output": 69,
+      "cacheRead": 1546,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2375,
+      "cost": {
+        "input": 0.0015199999999999999,
+        "output": 0.00069,
+        "cacheRead": 0.0003092,
+        "cacheWrite": 0,
+        "total": 0.0025191999999999997,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 760,
+      "output": 113,
+      "cacheRead": 1565,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2438,
+      "cost": {
+        "input": 0.0015199999999999999,
+        "output": 0.00113,
+        "cacheRead": 0.00031299999999999996,
+        "cacheWrite": 0,
+        "total": 0.0029629999999999995,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 2081,
+      "output": 1,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2082,
+      "cost": {
+        "input": 0.004162,
+        "output": 1e-05,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.0041719999999999995,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 183,
+      "output": 109,
+      "cacheRead": 1559,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1851,
+      "cost": {
+        "input": 0.000366,
+        "output": 0.00109,
+        "cacheRead": 0.0003118,
+        "cacheWrite": 0,
+        "total": 0.0017678,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 5286,
+      "output": 32,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 5318,
+      "cost": {
+        "input": 0.010572,
+        "output": 0.00032,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.010892,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 1419,
+      "output": 223,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1642,
+      "cost": {
+        "input": 0.002838,
+        "output": 0.00223,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.005068,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 198,
+      "output": 116,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1606,
+      "cost": {
+        "input": 0.000396,
+        "output": 0.00116,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0018144,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 202,
+      "output": 113,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1607,
+      "cost": {
+        "input": 0.000404,
+        "output": 0.00113,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0017924,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 381,
+      "output": 116,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1789,
+      "cost": {
+        "input": 0.000762,
+        "output": 0.00116,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0021804,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 379,
+      "output": 46,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1717,
+      "cost": {
+        "input": 0.000758,
+        "output": 0.00046,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0014763999999999999,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 892,
+      "output": 109,
+      "cacheRead": 1671,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2672,
+      "cost": {
+        "input": 0.001784,
+        "output": 0.00109,
+        "cacheRead": 0.0003342,
+        "cacheWrite": 0,
+        "total": 0.0032081999999999996,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 72,
+      "output": 213,
+      "cacheRead": 1669,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1954,
+      "cost": {
+        "input": 0.000144,
+        "output": 0.00213,
+        "cacheRead": 0.0003338,
+        "cacheWrite": 0,
+        "total": 0.0026078,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 595,
+      "output": 103,
+      "cacheRead": 2561,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 3259,
+      "cost": {
+        "input": 0.0011899999999999999,
+        "output": 0.00103,
+        "cacheRead": 0.0005122,
+        "cacheWrite": 0,
+        "total": 0.0027321999999999997,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 407,
+      "output": 447,
+      "cacheRead": 3154,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 4008,
+      "cost": {
+        "input": 0.0008139999999999999,
+        "output": 0.00447,
+        "cacheRead": 0.0006307999999999999,
+        "cacheWrite": 0,
+        "total": 0.0059148,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 205,
+      "output": 68,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1565,
+      "cost": {
+        "input": 0.00041,
+        "output": 0.00068,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0013484,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 291,
+      "output": 46,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1629,
+      "cost": {
+        "input": 0.0005819999999999999,
+        "output": 0.00046,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0013004,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 72,
+      "output": 91,
+      "cacheRead": 1581,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1744,
+      "cost": {
+        "input": 0.000144,
+        "output": 0.00091,
+        "cacheRead": 0.0003162,
+        "cacheWrite": 0,
+        "total": 0.0013702,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 5197,
+      "output": 149,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 5346,
+      "cost": {
+        "input": 0.010393999999999999,
+        "output": 0.00149,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.011883999999999999,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 29806,
+      "output": 1050,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 30856,
+      "cost": {
+        "input": 0.059612,
+        "output": 0.0105,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.070112,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "worker",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 623,
+      "output": 1153,
+      "cacheRead": 4,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1780,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "diagnosis",
+    "model": "local/minicpm5-15b-q5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 1184,
+      "output": 531,
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1715,
+      "cost": {
+        "input": 0.002368,
+        "output": 0.00531,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0.007677999999999999,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "retry",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 2902,
+      "output": 2347,
+      "cacheRead": 4,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 5253,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "synthesis",
+    "model": "local/minicpm5-15b-q5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 839,
+      "output": 55,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2186,
+      "cost": {
+        "input": 0.001678,
+        "output": 0.00055,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0024863999999999997,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 314,
+      "output": 66,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1672,
+      "cost": {
+        "input": 0.000628,
+        "output": 0.00066,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0015464,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 912,
+      "output": 73,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2277,
+      "cost": {
+        "input": 0.0018239999999999999,
+        "output": 0.00073,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0028123999999999996,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 387,
+      "output": 73,
+      "cacheRead": 1292,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 1752,
+      "cost": {
+        "input": 0.000774,
+        "output": 0.00073,
+        "cacheRead": 0.0002584,
+        "cacheWrite": 0,
+        "total": 0.0017624,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 781,
+      "output": 113,
+      "cacheRead": 2202,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 3096,
+      "cost": {
+        "input": 0.001562,
+        "output": 0.00113,
+        "cacheRead": 0.00044039999999999997,
+        "cacheWrite": 0,
+        "total": 0.0031324,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 781,
+      "output": 241,
+      "cacheRead": 1677,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 2699,
+      "cost": {
+        "input": 0.001562,
+        "output": 0.00241,
+        "cacheRead": 0.00033539999999999997,
+        "cacheWrite": 0,
+        "total": 0.004307399999999999,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 2047,
+      "output": 116,
+      "cacheRead": 2456,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 4619,
+      "cost": {
+        "input": 0.0040939999999999995,
+        "output": 0.00116,
+        "cacheRead": 0.0004912,
+        "cacheWrite": 0,
+        "total": 0.0057452,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "toolUse"
+  },
+  {
+    "usage": {
+      "input": 1833,
+      "output": 343,
+      "cacheRead": 2981,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 5157,
+      "cost": {
+        "input": 0.003666,
+        "output": 0.00343,
+        "cacheRead": 0.0005962,
+        "cacheWrite": 0,
+        "total": 0.0076922,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  },
+  {
+    "usage": {
+      "input": 950,
+      "output": 672,
+      "cacheRead": 4501,
+      "cacheWrite": 0,
+      "reasoning": 0,
+      "totalTokens": 6123,
+      "cost": {
+        "input": 0.0019,
+        "output": 0.00672,
+        "cacheRead": 0.0009002,
+        "cacheWrite": 0,
+        "total": 0.009520200000000001,
+        "totalFromProvider": false
+      }
+    },
+    "purpose": "follow-up",
+    "model": "litellm/claude-sonnet-5",
+    "stopReason": "stop"
+  }
+]

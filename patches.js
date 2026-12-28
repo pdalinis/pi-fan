@@ -124,7 +124,7 @@ export function assignPatchOwners(tasks) {
   return planned;
 }
 
-export function combineProposals(cwd, proposals, editPaths = []) {
+export function combineProposals(cwd, proposals, editPaths = [], sourceBudget = 0) {
   const root = realpathSync(cwd);
   const files = new Map();
   const problems = new Map();
@@ -179,11 +179,23 @@ export function combineProposals(cwd, proposals, editPaths = []) {
   return scratch(dir => {
     const base = new Map();
     let diff = "";
+    let proposedSource;
+    // The budget covers the serialized files, including escaped paths and punctuation.
+    let remaining = Math.min(4096, sourceBudget) - 2;
     for (const [name, file] of files) {
       const before = file.source?.text;
       let after = file.created ?? before;
       for (const r of file.ranges.sort((a, b) => b.start - a.start)) after = after.slice(0, r.start) + r.text + after.slice(r.end);
       if (after === before) continue;
+      // New files already appear in full in the diff.
+      if (before !== undefined && remaining > 0 && after.length <= remaining) {
+        const size = Buffer.byteLength(JSON.stringify(name)) + 1 + Buffer.byteLength(JSON.stringify(after)) + (proposedSource ? 1 : 0);
+        if (size <= remaining) {
+          proposedSource ??= Object.create(null);
+          proposedSource[name] = after;
+          remaining -= size;
+        }
+      }
       const oldPath = "a/" + name;
       const newPath = "b/" + name;
       for (const [path, contents] of [[oldPath, before], [newPath, after]]) {
@@ -194,7 +206,7 @@ export function combineProposals(cwd, proposals, editPaths = []) {
       diff += git(["diff", "--no-index", "--no-prefix", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--", before === undefined ? "/dev/null" : oldPath, newPath], dir);
       base.set(name, file.source && { hash: file.source.hash, executable: file.source.executable });
     }
-    return { root, base, diff };
+    return { root, base, diff, proposedSource };
   });
 }
 

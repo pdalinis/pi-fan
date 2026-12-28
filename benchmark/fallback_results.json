@@ -1,0 +1,145 @@
+{
+  "review": [
+    {
+      "bundle": "proposals",
+      "mode": "current",
+      "words": 276,
+      "under_limit": false,
+      "numbered": true,
+      "seconds": 45.02,
+      "calls": 1,
+      "tokens": 3040
+    },
+    {
+      "bundle": "proposals",
+      "mode": "brief",
+      "words": 236,
+      "under_limit": true,
+      "numbered": true,
+      "seconds": 26.2,
+      "calls": 1,
+      "tokens": 2345
+    },
+    {
+      "bundle": "aligned",
+      "mode": "current",
+      "words": 254,
+      "under_limit": false,
+      "numbered": true,
+      "seconds": 32.4,
+      "calls": 1,
+      "tokens": 2617
+    },
+    {
+      "bundle": "aligned",
+      "mode": "brief",
+      "words": 237,
+      "under_limit": true,
+      "numbered": true,
+      "seconds": 15.9,
+      "calls": 1,
+      "tokens": 2007
+    },
+    {
+      "bundle": "structured",
+      "mode": "current",
+      "words": 337,
+      "under_limit": false,
+      "numbered": true,
+      "seconds": 107.23,
+      "calls": 1,
+      "tokens": 5199
+    },
+    {
+      "bundle": "structured",
+      "mode": "brief",
+      "words": 263,
+      "under_limit": false,
+      "numbered": true,
+      "seconds": 36.94,
+      "calls": 1,
+      "tokens": 2940
+    }
+  ],
+  "workers": [
+    {
+      "mode": "prompt",
+      "checks": [
+        {
+          "raw_json": true,
+          "error": "wrong fields"
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": "wrong fields"
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null,
+          "exact_literal": true
+        }
+      ],
+      "errors": [
+        "Q1 wrong fields",
+        "Q5 wrong fields"
+      ],
+      "words": null,
+      "seconds": 146.398,
+      "tokens": 7682
+    },
+    {
+      "mode": "schema",
+      "checks": [
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null
+        },
+        {
+          "raw_json": true,
+          "error": null,
+          "exact_literal": true
+        }
+      ],
+      "errors": [],
+      "words": 178,
+      "seconds": 102.078,
+      "tokens": 6106
+    }
+  ]
+}
