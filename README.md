@@ -1,36 +1,61 @@
-# pi-fan — parallel subagents for codebase research and reviewed patches in Pi
+# pi-fan — parallel research and reviewed patches for Pi
 
-pi-fan lets you use one `/fan` request to investigate a project or prepare a code change in Pi. The orchestrator splits the work across local or hosted models. Independent assignments run together. When the next assignment needs a decision or a diff, it waits for the previous stage’s handoff. Research ends with an answer in Pi. Implementation ends with a reviewed patch you can inspect and apply.
+[![npm version](https://img.shields.io/npm/v/@pdalinis/pi-fan)](https://www.npmjs.com/package/@pdalinis/pi-fan)
+[![Test Pi package](https://github.com/pdalinis/pi-fan/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/pdalinis/pi-fan/actions/workflows/test.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-![Detailed Pi dashboard at stage 2 of 3. CLI and help and CLI tests are active, the README worker is queued, and Verify is waiting for Implement.](docs/images/fan-dashboard.png)
+Ask Pi one question with `/fan`. Independent workers can trace the code, check tests and read documentation in parallel. Pi combines their findings into one answer. For implementation requests, you get a reviewed diff to inspect before applying it.
 
-*Captured in Pi with a simulated provider and two parallel slots. The README worker can start as soon as a slot opens. The review worker waits for the whole implementation stage and receives its checked diff.*
+**1.70× median speedup** with three parallel slots versus one across [24 pairs of research runs](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/portable.md#parallel-research-through-the-final-answer). Three slots finished faster in 21 comparisons. Answer coverage fell from 65/72 to 59/72 correct lines, mostly in the all-Nano runs. The tests used three small synthetic projects.
 
-## Install
+## Quick start
 
-Requires Node.js 22.19 or later and a configured Pi model. Tested with Pi 1.10.0. To install v0.5.0 from GitHub, run:
-
-```sh
-pi install git:github.com/pdalinis/pi-fan@v0.5.0
-```
-
-Install the latest npm release with this command.
+You need Node.js 22.19 or later and Pi with a configured model. Tested with Pi 1.10.0.
 
 ```sh
 pi install npm:@pdalinis/pi-fan
 ```
 
-To load a local checkout, run `pi --no-extensions -e ./index.js` from its root. Use `/reload` in an existing Pi session after installing or updating.
-
-## Try it
+In an existing Pi session, run `/reload`. Then try this from your project.
 
 ```text
-/fan-workers 4
-/fan-parallel 2
 /fan Where would we add a CLI option, document it, and test it?
 ```
 
-Up to two workers run at once. Each free slot takes the next queued assignment in the active stage. Use a self-contained request so workers have the background they need.
+By default, Pi chooses the number of assignments, runs up to three workers at once and uses your current model. Worker sharing is off. Open `/fd` during a run to see progress.
+
+<details>
+<summary>Install from GitHub or a local checkout</summary>
+
+```sh
+pi install git:github.com/pdalinis/pi-fan@v0.5.0
+```
+
+To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
+
+</details>
+
+## What's new in v0.5.0
+
+Use [`/fan --review-source`](#optional-source-context-for-patch-review) to let the final reviewer check unchanged callers and helpers in small changed files. This applies to one request and can send unchanged lines to your review provider. [See the release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.5.0).
+
+## Choosing models
+
+Pi-fan works with any compatible Pi model. Use `/fan-models` to choose the orchestrator, worker default and final patch reviewer independently. These tested combinations are starting points.
+
+| Goal | Orchestrator | Workers | What we observed |
+|---|---|---|---|
+| Lower cost | Sonnet 5 | GPT-5.4 Nano | All 18 answers correct at about half the estimated cost of all-Sonnet. |
+| Lower latency | Opus 5.5 | Sonnet 5 | 12-second median. Two of six responses added extra commentary. |
+| Local inference | MiniCPM5 15B Q5 | MiniCPM5 15B Q5 | Tested locally. Check [provider settings](#context-and-provider-access) to keep every role local. |
+
+The hosted comparisons used three parallel slots and six runs per pairing. See [research results](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/portable.md), [MiniCPM review tests](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/minicpm-review.md) and [review with proposed files](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/review-context.md) for methods and limitations.
+
+![Detailed Pi dashboard at stage 2 of 3. CLI and help and CLI tests are active, the README worker is queued, and Verify is waiting for Implement.](docs/images/fan-dashboard.png)
+
+*Captured in Pi with a simulated provider and two parallel slots. The README worker can start as soon as a slot opens. The review worker waits for the whole implementation stage and receives its checked diff.*
+
+## Commands
 
 | Command | Purpose |
 | --- | --- |
@@ -60,16 +85,7 @@ Use `/fan-sharing always` to give every eligible group a board. A leading `--sha
 
 Each stage starts fresh, as do correction and follow-up batches. Only workers in the same stage and batch share a board. Their configured providers can receive each other's assignments and notes. Sharing can add tokens and tool calls. Use `--no-share` when reviewers need to form independent judgments.
 
-### Sharing benchmarks
-
-Across 36 runs on two small CLI research tasks, Never and Always tied on answer coverage. Auto covered fewer facts on both models. The board was available in 21 runs. Workers checked it 15 times and posted no findings, so these results cannot establish the benefit of exchanging notes.
-
-| Model | Never | Always | Auto |
-|---|---:|---:|---:|
-| MiniCPM5 15B Q5 | 42/48 | 42/48 | 37/48 |
-| Sonnet 5 | 41/48 | 41/48 | 39/48 |
-
-Each score counts correct facts across six answers. The [benchmark reports and reproducible scripts](https://github.com/pdalinis/pi-fan/tree/v0.5.0/benchmark) include time, calls, token use and separate experiments with automatic delivery.
+In [36 worker sharing trials](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/auto-workers.md), Always and Never tied on answer coverage. Workers posted no notes, so the benefit of exchanging findings remains unmeasured.
 
 ### Read the run summary
 
@@ -124,12 +140,6 @@ Try `/fan --review-source Add a pause method to the job queue without interrupti
 When the read tool is enabled, pi-fan builds the proposed contents in memory from the checked snapshots and edits. It includes only existing files that changed and fit in full. The total limit is 4,096 bytes of JSON, reduced for small context windows or large requests. Files that do not fit are skipped. Expand the result to see how many complete files the last review included. Approval can still miss defects. Inspect and test the patch.
 
 ## Models and context
-
-### Choosing models
-
-Use `/fan-models` to choose the orchestrator, worker default and final patch reviewer independently. For a starting point with hosted models, try Sonnet 5 as orchestrator and GPT-5.4 Nano as the worker default. In six small three-worker research trials this pairing answered all 18 questions correctly at about half the estimated cost of using Sonnet for both roles. For lower latency, try Opus 5.5 with Sonnet 5 workers. That pairing had a 12-second median in a separate round and sometimes added extra commentary. For local-only work, configure every role locally. MiniCPM is one tested option.
-
-These results depend on the tasks and providers. See the [research comparisons](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/portable.md), [MiniCPM review tests](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/minicpm-review.md) and [review with proposed files](https://github.com/pdalinis/pi-fan/blob/v0.5.0/docs/benchmarks/review-context.md) for methods and limitations.
 
 ### Context and provider access
 
