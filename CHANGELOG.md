@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.0]
+
+- Added `--schema` for local validation of structured batch answers using a documented JSON Schema subset.
+- Added opt-in `--retry-model same` and `--retry-model provider/model` for one corrective attempt on individual structured output failures.
+- Published [structured batch benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.8.0/docs/benchmarks/structured-routing.md) comparing validation, retries and experimental worker routing. Existing defaults are unchanged.
+
 ## [0.7.0]
 
 - Added `--files-only` to run attached batches without lookup tools or the worker board.

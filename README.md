@@ -28,7 +28,7 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.7.0
+pi install git:github.com/pdalinis/pi-fan@v0.8.0
 ```
 
 For a pinned GitHub installation, run the install command above to change versions. For an unpinned npm installation, run `pi update npm:@pdalinis/pi-fan`. Run `/reload` in an existing session.
@@ -37,15 +37,17 @@ To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.7.0
+## What's new in v0.8.0
 
-Run [one task per file](#one-task-per-file-and-json-output) with `--each`. Add `--format json` for ordered results and per-file errors. When each file contains all the evidence, [`--files-only`](#limit-workers-to-attached-files) disables lookup tools and worker sharing for that run.
+[Validate structured answers](#validate-structured-answers-and-retry-individual-failures) with `--schema`. Add `--retry-model same` to give only workers with invalid output one fresh attempt. Successful assignments keep their answers.
 
 ```text
-/fan --batch --files-only --each "receipts/*.txt" --format json Extract vendor and receipt_id as strings. Use null for missing values.
+/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json --retry-model same Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
 ```
 
-Matching files go to the configured worker provider. Check the directory before running. On [18 synthetic documents](https://github.com/pdalinis/pi-fan/blob/v0.7.0/docs/benchmarks/files-only.md), `--files-only` used 59% fewer tokens for Nano and 86% fewer for Sonnet compared with the same parallel batches with lookups enabled. [Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.7.0)
+Use `--retry-model provider/model` to send a failed assignment and its inputs to a different provider. Validation checks structure and types. Verify facts separately. Both options are off by default.
+
+[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.8.0) · [Nano and Sonnet benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.8.0/docs/benchmarks/structured-routing.md)
 
 ## Choosing models
 
@@ -131,6 +133,35 @@ When each assignment has all its evidence up front, add `--files-only` before th
 ```
 
 Pi must have the read tool enabled to load attachments. Pi-fan gives each worker its instructions and attached text without lookup tools or the team board. This overrides saved sharing for one run. Explicit `--share` is incompatible. For a list of `--task` assignments, every task needs a shared or individual file. Workers still send attachments to their configured provider and can produce unsupported answers. Leave this option out if they need to check other files.
+
+#### Validate structured answers and retry individual failures
+
+Save a project-relative schema, such as `schemas/receipt.json`, to check each worker's answer before returning it.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "receipt_id": { "type": ["string", "null"] },
+    "amount_cents": { "type": ["integer", "null"] },
+    "paid": { "type": ["boolean", "null"] }
+  },
+  "required": ["receipt_id", "amount_cents", "paid"],
+  "additionalProperties": false
+}
+```
+
+```text
+/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json --retry-model same Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
+```
+
+`--schema` implies `--format json`. Put these options before the shared instructions. Pi-fan checks the worker's object locally. A mismatch gives that assignment null data and an error. The rest of the batch can finish. The schema goes to the worker provider as part of its instructions. It requires the read tool and a separate UTF-8 file of at most 16 KiB, subject to the same path restrictions as attachments. Keep it outside the set matched by `--each`.
+
+The supported JSON Schema subset requires an object root. Every rule needs a `type`. Nested rules accept a type or a list of types, including `null`. Object rules require `properties` and allow `required` and boolean `additionalProperties`. Array rules require `items`. Scalar types are string, boolean, number, integer and null. Use `enum` for literal scalar choices. Rules can nest eight levels below the root. Unsupported keywords, including references and patterns, stop the batch before dispatch. A valid object can still contain wrong facts.
+
+Use `--retry-model same` to give a failed assignment one fresh attempt on the same worker model. For a different model, replace `same` with an available `provider/model` ID. This sends the original assignment, attachments, schema and corrective guidance to that provider. The retry uses the same tool and sharing settings. The previous answer is omitted. Use only providers allowed to see that material.
+
+This option works with `--format json` or `--schema`. It covers empty, truncated and malformed JSON responses and schema mismatches. It shares the single retry allowance with temporary provider errors, which retry the original provider. A missing input file never triggers a model retry. Successful assignments keep their answers. Inspect worker details for retry and model information. Without the option, format failures incur no extra calls.
 
 ### Share findings during a run
 

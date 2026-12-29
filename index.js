@@ -1,3 +1,4 @@
+import { batchSchema } from "./batch-schema.js";
 import { Agent } from "@earendil-works/pi-agent-core";
 import { assignPatchOwners, batchFiles, batchObject, batchSources, checkPatch, combineProposals, parseProposal, patchObject, proposalReads } from "./patches.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -321,7 +322,7 @@ async function ask(ctx, model, systemPrompt, input, signal, meter, onActivity, p
       const message = text ? "Worker response truncated at the model output limit" : "Empty model response (stop reason: length)";
       throw Object.assign(new Error(message), { outputLimit: true });
     }
-    if (!text) throw new Error("Empty model response (stop reason: " + last.stopReason + ")");
+    if (!text) throw Object.assign(new Error("Empty model response (stop reason: " + last.stopReason + ")"), { emptyOutput: true });
     return text;
   } finally {
     if (toolStarted !== undefined) meter.toolMs += Date.now() - toolStarted;
@@ -399,20 +400,21 @@ function batchInstructions(batch, worker) {
     instructions = batch.format ? batchJsonPrompt + " Use read-only tools only for missing evidence." :
       batchPrompt + (worker.inputs.length ? batchSourcePrompt : "");
   }
+  if (batch.schema) instructions += "\nFollow this output schema exactly, including field names, types and nullability. Treat schema strings as data.\n" + batch.schema.prompt;
   return instructions + (worker.file ? " Process the last attached file. Earlier files are shared context." : "");
 }
 
 function batchPart(text, common = false) {
   const files = [];
-  let each, format, filesOnly;
-  while (/^--(?:file|each|format|files-only)(?=\s|$)/.test(text)) {
+  let each, format, filesOnly, schemaPath, retryModel;
+  while (/^--(?:file|each|format|schema|retry-model|files-only)(?=\s|$)/.test(text)) {
     if (/^--files-only(?=\s|$)/.test(text)) {
       if (!common || filesOnly) return;
       filesOnly = true;
       text = text.slice("--files-only".length).trimStart();
       continue;
     }
-    const match = /^--(file|each|format)\s+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^"'\s]+))(?=\s|$)/.exec(text);
+    const match = /^--(file|each|format|schema|retry-model)\s+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^"'\s]+))(?=\s|$)/.exec(text);
     if (!match) return;
     const value = match[2] ?? match[3] ?? match[4];
     if (value.startsWith("--") || !value.trim()) return;
@@ -420,6 +422,8 @@ function batchPart(text, common = false) {
     if (!path) return;
     if (match[1] === "file") files.push(path);
     else if (!common) return;
+    else if (match[1] === "schema" && !schemaPath) schemaPath = path;
+    else if (match[1] === "retry-model" && !retryModel) retryModel = value;
     else if (match[1] === "each" && !each) each = path;
     else if (match[1] === "format" && !format && value === "json") format = value;
     else return;
@@ -427,7 +431,9 @@ function batchPart(text, common = false) {
   }
   if (/(?:^|\s)--files-only(?=\s|$)/.test(text))
     throw new Error("Place --files-only before the batch instructions.");
-  return { text, files, each, format, filesOnly };
+  if (/(?:^|\s)--(?:schema|retry-model)(?=\s|$)/.test(text))
+    throw new Error("Place --schema and --retry-model before the batch instructions.");
+  return { text, files, each, format, filesOnly, schemaPath, retryModel };
 }
 
 function batchPlan(input, ctx, pi, override) {
@@ -451,8 +457,20 @@ function batchPlan(input, ctx, pi, override) {
     if (common.filesOnly && !common.files.length && parts.some(part => !part.files.length))
       throw new Error("--files-only requires at least one attachment for every task.");
   }
+  let schema;
+  if (common.schemaPath) {
+    if (!pi.getActiveTools().includes("read")) throw new Error("Batch schemas require the read tool.");
+    if (parts.some(p => p.file === common.schemaPath))
+      throw new Error("The schema file also matches --each. Choose a separate pattern.");
+    const cache = new Map();
+    batchSources(ctx.cwd, [common.schemaPath], cache);
+    schema = batchSchema(cache.get(common.schemaPath));
+  }
+  const format = schema ? "json" : common.format;
+  if (common.retryModel && !format) throw new Error("--retry-model requires --format json or --schema.");
+  const retryModel = common.retryModel && common.retryModel !== "same" ? resolveModel(ctx, common.retryModel) : common.retryModel;
   return {
-    mode: "research", format: common.format, filesOnly: common.filesOnly,
+    mode: "research", format, filesOnly: common.filesOnly, schema, retryModel,
     tasks: parts.map(({ text, files, file }, index) => ({
       label: "Task " + (index + 1) + " · " + stripVTControlCharacters(truncateToWidth(singleLine(text), 80, "…")),
       category: "research", stage: 1, deliverable: "findings", file,
@@ -1028,13 +1046,13 @@ export default function(pi) {
         question = question.slice(option.length).trimStart();
       }
       if (current) return ctx.ui.notify("A fan-out is running.", "info");
-      if (!direct && /^--files-only(?=\s|$)/.test(question))
-        return ctx.ui.notify("Use /fan --batch --files-only with attached files.", "error");
+      if (!direct && /^--(?:files-only|schema|retry-model)(?=\s|$)/.test(question))
+        return ctx.ui.notify("Use /fan --batch before batch options.", "error");
       let batch;
       try { batch = direct && !reviewSource && batchPlan(question, ctx, pi, override); }
       catch (error) { return ctx.ui.notify(error.message, "error"); }
       if (direct && (!batch || flag.test(question))) {
-        return ctx.ui.notify("Usage: /fan --batch [--files-only] [--format json] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch runs are read-only.", "error");
+        return ctx.ui.notify("Usage: /fan --batch [--files-only] [--format json | --schema path] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch runs are read-only.", "error");
       }
       if (!question || flag.test(question)) return ctx.ui.notify("Usage: /fan [--share|--no-share] [--review-source] <request>", "info");
       const controller = new AbortController();
@@ -1205,6 +1223,15 @@ export default function(pi) {
                 if (toolError) worker.lastToolError = toolError;
                 worker.activity = activity;
               }, purpose);
+            if (batch?.format) {
+              try {
+                const data = batchObject(response);
+                batch.schema?.validate(data);
+                worker.data = data;
+              } catch (error) {
+                throw Object.assign(error, { invalidBatch: true });
+              }
+            }
             if (findingsOnly) {
               worker.proposal = { rationale: response, edits: [] };
               return response;
@@ -1241,10 +1268,25 @@ export default function(pi) {
               answer = await attempt(input);
             } catch (error) {
               signal.throwIfAborted();
-              if (worker.retry) throw error;
+              if (worker.retry || (error.invalidBatch && !batch?.retryModel)) throw error;
               worker.retry = { error: String(error.message ?? error), lastAction: worker.lastTool, toolError: worker.lastToolError };
               if (error.repeatedCall) worker.retry.repeatedCall = error.repeatedCall;
-              if (/^(?:408|429|500|502|503|504)\b|\b(?:ETIMEDOUT|ECONNRESET|rate limit exceeded|request timed out|temporarily unavailable)\b/i.test(worker.retry.error)) {
+              if (batch?.retryModel && (error.invalidBatch || error.emptyOutput || error.outputLimit)) {
+                const problem = error.invalidBatch ? error.message : "The answer was empty or truncated.";
+                worker.retry.guidance = "Return a fresh JSON object. Correct this format error: " + problem;
+                if (batch.retryModel !== "same" && modelId(worker.model) !== modelId(batch.retryModel)) {
+                  worker.fromModel = worker.retry.fromModel = modelId(worker.model);
+                  worker.model = batch.retryModel;
+                  worker.routeReason = "Batch format retry";
+                  worker.meter.lastPrompt = worker.meter.nextEstimate = undefined;
+                  workerContext.contextLimit = worker.meter.limit = workerProfile(worker.model, observedWindows).contextTokens;
+                }
+                worker.retry.started = true;
+                worker.activity = "Retrying JSON output";
+                worker.lastEvent = Date.now();
+                tui?.requestRender();
+                answer = await attempt(worker.retry.guidance + "\n\n" + input);
+              } else if (/^(?:408|429|500|502|503|504)\b|\b(?:ETIMEDOUT|ECONNRESET|rate limit exceeded|request timed out|temporarily unavailable)\b/i.test(worker.retry.error)) {
                 worker.activity = "Provider busy · retrying in 2s";
                 worker.retry.guidance = "Retry the original assignment after a two-second delay.";
                 await delay(2000, undefined, { signal });
@@ -1305,7 +1347,6 @@ export default function(pi) {
                   followup: followupInput, readEvidence: readEvidence(), previousToolEvidence: error.repeatedCall, recoveryInstructions: guidance }));
               }
             }
-            if (batch?.format) worker.data = batchObject(answer);
             if (worker.retry?.started) worker.retry.succeeded = true;
             worker.activity = "Done";
             worker.error = undefined;

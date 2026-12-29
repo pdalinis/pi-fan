@@ -30,7 +30,26 @@ class FixtureProvider(BaseHTTPRequestHandler):
         prompt = str(messages)
         finish_reason = "stop"
         # Exercise actual Pi read-tool results before allowing a replacement.
-        if "independent assignment directly" in messages[0]["content"]:
+        if "Follow this output schema exactly" in messages[0]["content"]:
+            assert not tools and '"score":{"type":"integer"}' in messages[0]["content"]
+            assert "private answer" not in user_text
+            again = user_text.startswith("Return a fresh JSON object.")
+            assert "shared evidence" in user_text
+            if "Good output" in user_text:
+                assert not again and body["model"] == "worker"
+                answer = '{"score":7}'
+            elif again:
+                assert body["model"] == ("worker" if "Same model" in user_text else "writer")
+                assert "format error" in user_text
+                answer = '{"score":"still wrong"}' if "Persistent" in user_text else '{"score":2}'
+            else:
+                assert body["model"] == "worker"
+                answer = "private answer" if "Bad JSON" in user_text else '{"score":"private answer"}'
+                if "Truncated" in user_text:
+                    finish_reason = "length"
+                if "Blank output" in user_text:
+                    answer = ""
+        elif "independent assignment directly" in messages[0]["content"]:
             assert not ({"submit_plan", "request_followups", "submit_patch_proposal", "bash", "edit", "write"} & tools)
             assert ("team_board" in tools) == ("board enabled" in user_text)
             restricted = user_text.startswith(("Extract value restricted", "Files only"))
@@ -440,7 +459,7 @@ class PackageTest(unittest.TestCase):
             with tarfile.open(archive) as package:
                 self.assertEqual(set(package.getnames()), {
                     "package/" + name for name in
-                    ("index.js", "patches.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
+                    ("index.js", "patches.js", "batch-schema.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
                 })
                 (work / "package").mkdir()
                 for member in package.getmembers():
@@ -509,6 +528,8 @@ class PackageTest(unittest.TestCase):
                 if no_read:
                     rpc("get_commands")
                     before = rpc("get_messages")["messages"]
+                    rpc("prompt", message="/fan --batch --schema private.txt --task A --task B")
+                    self.assertEqual(rpc("get_messages")["messages"], before)
                     for prefix in ("/fan --batch", "/fan --batch --files-only"):
                         rpc("prompt", message=prefix+" --each *.txt Read")
                         self.assertEqual(rpc("get_messages")["messages"], before)
@@ -622,6 +643,32 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan --batch board enabled --task Alpha --task Beta")
                 self.assertTrue(rpc("get_messages")["messages"][-1]["details"]["sharing"]["enabled"])
                 rpc("prompt", message="/fan-sharing never")
+                contract = dict(type="object", properties={"score":{"type":"integer"}},
+                                required=["score"], additionalProperties=False)
+                (work / "score schema.json").write_text(json.dumps(contract))
+                prefix = '/fan --batch --files-only --schema "score schema.json" --file "shared file.md" '
+                for option, label, calls in [("", "Bad type", 2), ("--retry-model same", "Same model", 3),
+                                             ("--retry-model fixture/writer", "Bad JSON", 3),
+                                             ("--retry-model fixture/writer", "Truncated", 3),
+                                             ("--retry-model fixture/writer", "Blank output", 3),
+                                             ("--retry-model fixture/writer", "Persistent", 3)]:
+                    rpc("prompt", message=prefix+option+" --task Good output --task "+label)
+                    response = rpc("get_messages")["messages"][-1]
+                    rows = json.loads(response["content"])
+                    self.assertEqual(rows[0]["data"], {"score":7})
+                    self.assertNotIn("private answer",json.dumps(response))
+                    details = response["details"]
+                    self.assertEqual(sum(m["calls"] for m in details["metrics"]["models"]), calls)
+                    self.assertEqual(details["warning"], label in ("Persistent","Bad type"))
+                    if details["warning"]:
+                        self.assertIsNone(rows[1]["data"])
+                        self.assertIn("schema mismatch", rows[1]["error"])
+                    else:
+                        self.assertEqual(rows[1]["data"], {"score":2})
+                        self.assertTrue(details["workers"][1]["retry"]["succeeded"])
+                    if "writer" in option:
+                        self.assertEqual(details["workers"][1]["model"],"fixture/writer")
+                    self.assertEqual(rows[0]["inputs"],["shared file.md"])
                 long_task = "Long " + "x"*100
                 rpc("prompt", message=f"/fan --batch --task {long_task} --task Gamma")
                 response = rpc("get_messages")["messages"][-1]
@@ -637,7 +684,13 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan-workers 3")
                 rpc("prompt", message="/fan-parallel 2")
                 rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
-                for invalid in ("--files-only Read", "--batch --files-only --task A --task B",
+                for invalid in ("--batch --schema missing.json --task A --task B",
+                                "--batch --schema private.txt --task A --task B",
+                                '--batch --schema "score schema.json" --each *.json Read',
+                                "--batch --retry-model same --task A --task B",
+                                "--batch --format json --retry-model absent/model --task A --task B",
+                                "--batch --task --schema bad A --task B",
+                                "--files-only Read", "--batch --files-only --task A --task B",
                                 "--batch --files-only --task --file private.txt A --task B",
                                 "--batch --share --files-only --each *.txt Read",
                                 "--batch --files-only --each *.txt --share Read",

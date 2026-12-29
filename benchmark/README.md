@@ -1,5 +1,7 @@
 # Research beyond codebases
 
+[Structured batch results](../docs/benchmarks/structured-routing.md) compare schema validation, retries and worker selection. Run `python3 -B benchmark/analyze_route_study.py` to score the saved responses offline.
+
 [Self-contained file batches](../docs/benchmarks/files-only.md) compares lookup tools with `--files-only`. Run `python3 -B benchmark/analyze_files_only.py` to check the saved trials.
 
 [Quotation checks](../docs/benchmarks/batch-quotes.md) measures literal evidence matching and selective retries on 66 files. Run `python3 -B benchmark/analyze_batch_quotes.py` for offline validation.

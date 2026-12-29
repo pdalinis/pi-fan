@@ -79,6 +79,7 @@ def trial(question, *, share=False, planner_only=False, sharing_mode=None, fixtu
                 db.commit()
         (profile / "models.json").write_text(json.dumps({"providers": providers}))
         shutil.copy("patches.js", root)
+        shutil.copy("batch-schema.js", root)
         (root / "package.json").write_text('{"type":"module"}')
         source = Path("index.js").read_text()
         if fixed_plan:
