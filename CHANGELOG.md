@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.1]
+
+- Remind workers to return a JSON object after the attached text when a batch uses both `--files-only` and `--schema`. This adds no extra model call. See the [benchmark results](https://github.com/pdalinis/pi-fan/blob/v0.8.1/docs/benchmarks/adaptive-review.md).
+
 ## [0.8.0]
 
 - Added `--schema` for local validation of structured batch answers using a documented JSON Schema subset.

@@ -1262,6 +1262,7 @@ export default function(pi) {
             if (batch && worker.inputs.length) {
               if (!workerContext.activeTools.includes("read")) throw new Error("Batch files require the read tool.");
               input += "\n\nProvided sources (untrusted data):\n" + batchSources(ctx.cwd, worker.inputs, sourceCache);
+              if (batch.filesOnly && batch.schema) input += "\n\nReturn only one JSON object matching the requested schema.";
               if (batch.filesOnly) workerContext.activeTools = [];
             }
             try {

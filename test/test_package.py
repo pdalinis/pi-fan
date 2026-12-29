@@ -32,6 +32,8 @@ class FixtureProvider(BaseHTTPRequestHandler):
         # Exercise actual Pi read-tool results before allowing a replacement.
         if "Follow this output schema exactly" in messages[0]["content"]:
             assert not tools and '"score":{"type":"integer"}' in messages[0]["content"]
+            suffix = "Return only one JSON object matching the requested schema."
+            assert user_text.endswith(suffix) and user_text.count(suffix) == 1
             assert "private answer" not in user_text
             again = user_text.startswith("Return a fresh JSON object.")
             assert "shared evidence" in user_text

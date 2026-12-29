@@ -28,7 +28,7 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.8.0
+pi install git:github.com/pdalinis/pi-fan@v0.8.1
 ```
 
 For a pinned GitHub installation, run the install command above to change versions. For an unpinned npm installation, run `pi update npm:@pdalinis/pi-fan`. Run `/reload` in an existing session.
@@ -37,17 +37,17 @@ To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.8.0
+## What's new in v0.8.1
 
-[Validate structured answers](#validate-structured-answers-and-retry-individual-failures) with `--schema`. Add `--retry-model same` to give only workers with invalid output one fresh attempt. Successful assignments keep their answers.
+When you combine `--files-only` with [`--schema`](#validate-structured-answers-and-retry-individual-failures), pi-fan reminds each worker to return JSON after the attached text. This adds no model calls.
 
 ```text
-/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json --retry-model same Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
+/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
 ```
 
-Use `--retry-model provider/model` to send a failed assignment and its inputs to a different provider. Validation checks structure and types. Verify facts separately. Both options are off by default.
+In a 48-file comparison, Sonnet's invalid responses fell from 34 to zero. Nano returned valid responses in both runs. Verify the facts separately, even when an answer passes validation.
 
-[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.8.0) · [Nano and Sonnet benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.8.0/docs/benchmarks/structured-routing.md)
+[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.8.1) · [Nano and Sonnet benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.8.1/docs/benchmarks/adaptive-review.md)
 
 ## Choosing models
 

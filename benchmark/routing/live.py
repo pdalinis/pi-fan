@@ -9,8 +9,8 @@ def other(model):
     return SONNET if model == NANO else NANO
 
 
-def measure(kind, model, method, slots=3, *, routed=(), selection=None, schema_override=None, faults=False, transform=None):
-    prompt, schema, files, _ = dataset(kind)
+def measure(kind, model, method, slots=3, *, routed=(), selection=None, schema_override=None, faults=False, transform=None, inputs=None):
+    prompt, schema, files, _ = inputs if inputs is not None else dataset(kind)
     if selection is not None:
         files = {name:files[name] for name in selection}
     def fixture(work):
