@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { assignPatchOwners, checkPatch, combineProposals, parseProposal, proposalReads } from "../patches.js";
+import { assignPatchOwners, batchSources, checkPatch, combineProposals, parseProposal, proposalReads } from "../patches.js";
 
 async function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "fan-test-"));
@@ -130,4 +130,30 @@ test("review source bounds escaped UTF-8 across files and safely handles unusual
   assert.deepEqual({ ...sources(9000) }, expected);
   assert.deepEqual({ ...sources(size) }, expected);
   assert.deepEqual(Object.keys(sources(size - 1)), ["__proto__"]);
+});
+
+test("batch inputs are bounded project text snapshots, reused only within one cache", async t => {
+  const { root, file } = await fixture(t);
+  const cache = new Map();
+  const load = paths => JSON.parse(batchSources(root, paths, cache));
+  const name = "a file.txt";
+  const first = load([name, name]);
+  assert.deepEqual(first, { [name]: readFileSync(file, "utf8") });
+  writeFileSync(file, "updated");
+  assert.deepEqual(load([name]), first);
+  assert.equal(JSON.parse(batchSources(root, [name], new Map()))[name], "updated");
+  for (const bad of ["/outside", "../outside", ".git/config", "no-such-file", "a/../b"]) {
+    assert.throws(() => load([bad]));
+  }
+  symlinkSync(file, join(root, "link"));
+  assert.throws(() => load(["link"]), /Symlink/);
+  writeFileSync(join(root, "binary"), Buffer.from([0, 255]));
+  assert.throws(() => load(["binary"]), /UTF-8/);
+  writeFileSync(join(root, "big"), "é".repeat(8192));
+  assert.equal(load(["big"]).big.length, 8192);
+  assert.throws(() => load(["big", name]), /16 KiB/);
+  writeFileSync(join(root, "larger"), "x".repeat(16385));
+  assert.throws(() => load(["larger"]), /16 KiB/);
+  writeFileSync(join(root, "__proto__"), "special");
+  assert.equal(load(["__proto__"]).__proto__, "special");
 });

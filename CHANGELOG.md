@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0]
+
+- Added `/fan --batch` for explicit, independent read-only tasks. Each worker returns a labeled answer directly. Existing defaults are unchanged.
+- Use `--file` in a batch to provide small shared or task-specific text files on the first worker call. The configured worker provider receives the file contents.
+- Batch results follow assignment order and keep successful answers when another worker fails.
+- Published [Nano and Sonnet benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.6.0/docs/benchmarks/batch-study.md) comparing batch runs with and without files.
+
 ## [0.5.0]
 
 - Use `/fan --review-source` to include the proposed contents of small changed files with the diff for final patch review. The option applies to one request and can send unchanged lines to the review provider. Expanded results show the number of complete files included in the last review.

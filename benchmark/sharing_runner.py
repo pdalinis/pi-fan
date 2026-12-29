@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 
+from search_tools import prepare_search
+
 MODEL = "minicpm5-15b-q5"
 CASES = {
     "independent": "Investigate count-lines. Use two parallel research workers. One reads count-lines.js for exactly when help succeeds, what --help x does (stderr and status), and what empty stdin prints. The other reads count-lines.test.js for the exact blank-line fixture and expected count, and whether help status and mixed arguments are tested.",
@@ -52,6 +54,7 @@ def trial(question, *, share=False, planner_only=False, sharing_mode=None, fixtu
                 shutil.copy(Path("manual-test") / name, work)
         profile = root / "profile"
         profile.mkdir()
+        prepare_search(profile)
         provider_name, model_id, provider, credentials = model_setup()
         providers = {provider_name: provider}
         if (escalate or pin_code) and not reviewer_setup:

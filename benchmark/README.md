@@ -1,3 +1,24 @@
+# Research beyond codebases
+
+[Small files in direct batches](../docs/benchmarks/batch-study.md) tests the new `--file` argument, task prompts, source presentation and ordinary Pi controls. [Detailed results](../docs/benchmarks/batch-study-tables.md) link to every saved run. Verify the archive offline with `python3 -B benchmark/analyze_batch_study.py`.
+
+[File lookup and the search-enabled repeat](../docs/benchmarks/file-lookup.md) cover a missing `fd` dependency in earlier offline profiles. Use `python3 -B benchmark/batch_validation.py --recheck` to score the fresh controls and batches.
+
+[Direct batch validation](../docs/benchmarks/batch-validation.md) compares ordinary Pi, serial and parallel workers, board use, missing evidence and instruction order on three new datasets. Score the candidate offline with `python3 -B benchmark/batch_validation.py --candidate`.
+
+Run `python3 -B benchmark/batch_smoke.py` to exercise the local `/fan --batch` command on the same three inventory tasks with one and three slots. This makes paid calls using both configured Nano and Sonnet profiles. Each JSON line includes elapsed seconds, model calls, tokens, scores and the direct answer. The six expected values each require three filenames for source credit.
+
+In the [four recorded smoke runs](batch_smoke.jsonl), all six values were correct and fully cited in each run. Each configuration saw the same single fixture. These timings check the implementation and provide no estimate of variation across tasks.
+
+| Model | Slots | Seconds | Calls | Tokens |
+|---|---:|---:|---:|---:|
+| Nano | 1 | 23.62 | 9 | 12,329 |
+| Nano | 3 | 9.88 | 10 | 14,856 |
+| Sonnet | 1 | 20.45 | 10 | 20,919 |
+| Sonnet | 3 | 9.22 | 11 | 22,866 |
+
+[Seven research use cases](../docs/benchmarks/domains.md) compare ordinary Pi, worker sharing, sequential and parallel assignments, and an experimental direct-answer path. [Detailed tables](../docs/benchmarks/domain-tables.md) link to the recorded results. Run `python3 -B benchmark/domain_summary.py` to verify the archive offline.
+
 # Final patch review
 
 [Cross-model review and worker tests](../docs/benchmarks/portable.md) compare Nano and Sonnet on executable examples, code patches and end-to-end research.

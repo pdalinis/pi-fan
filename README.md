@@ -28,16 +28,22 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.5.0
+pi install git:github.com/pdalinis/pi-fan@v0.6.0
 ```
 
 To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.5.0
+## What's new in v0.6.0
 
-Use [`/fan --review-source`](#optional-source-context-for-patch-review) to let the final reviewer check unchanged callers and helpers in small changed files. This applies to one request and can send unchanged lines to your review provider. [See the release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.5.0).
+Use [`/fan --batch`](#run-independent-tasks-directly) to give workers independent read-only assignments and get separate answers in order. Add `--file` to send small text files directly to the worker provider.
+
+```text
+/fan --batch --file policy.md Cite both files. --task --file North.csv Find the first eligible North train. --task --file South.csv Find the first eligible South train.
+```
+
+In [40 matched tests with Nano and Sonnet](https://github.com/pdalinis/pi-fan/blob/v0.6.0/docs/benchmarks/batch-study.md), batches with files finished faster in 38 cases than the same parallel batches without attachments. The median speedup was **1.77×**. [Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.6.0)
 
 ## Choosing models
 
@@ -60,6 +66,7 @@ The hosted comparisons used three parallel slots and six runs per pairing. See [
 | Command | Purpose |
 | --- | --- |
 | `/fan <request>` | Ask a question for findings, or request an implementation for a reviewed diff. |
+| `/fan --batch [shared instructions] --task <first> --task <second>` | Run independent read-only assignments and return labeled answers directly. |
 | `/fan-sharing [auto\|always\|never]` | Show or save the worker sharing preference for this Pi profile. |
 | `/fan --no-share <request>` | Disable worker sharing for this run. |
 | `/fan --share <request>` | Let workers in the same stage share assignments and short findings for this run. |
@@ -72,6 +79,36 @@ The hosted comparisons used three parallel slots and six runs per pairing. See [
 | `/fan-finish` | Stop active investigations, skip queued assignments, and summarize available findings. |
 
 The dashboard shows the request, current tool activity, queue, and completed assignments. When it closes, the answer stays in the conversation. Use Pi’s expand-output key (Ctrl+O by default) for per-worker assignments, models, token counts, queue time, time to first output, tool time, and recovery details.
+
+### Run independent tasks directly
+
+Use `--batch` when you already know how to divide the work and want a separate answer for each assignment.
+
+```text
+/fan --batch Cite the policy and the signed agreement for each answer. --task What is the delivery deadline for the East region? --task What is the delivery deadline for the West region?
+```
+
+Put common instructions before the first `--task`. Each standalone `--task` starts a new assignment. Supply at least two nonempty assignments. Pi assigns one research worker per task, regardless of `/fan-workers`. Each worker receives its task first, followed by the common instructions. The `/fan-parallel` limit still applies. Workers use the research model override if configured, then the worker default or current Pi model.
+
+If a filename search fails, the worker gets a reminder to check a known path directly or list its directory before reporting a file missing.
+
+Answers appear in the order you supplied, with failures marked alongside completed work. `/fan-finish` returns what is ready. There are no orchestrator calls for planning, failure diagnosis, follow-ups or final review. A worker may retry a transient provider error. Use ordinary `/fan` for dependencies, conflicting evidence, a combined recommendation or patches. Batch mode cannot use `--review-source`.
+
+Sharing follows your saved preference. Auto stays off because there is no planner. Use `--share` to expose peer assignments and short notes, or `--no-share` to keep assignments separate. Put these flags before the common instructions.
+
+#### Give a worker small source files
+
+When you know the exact files, use `--file` to send their text with the first model call. Put shared files before the common instructions. Put a task's own files immediately after its `--task`, before the question. Repeat `--file` for multiple files.
+
+```text
+/fan --batch --file "service rules.md" Cite both files. --task --file North.csv Find the earliest active North train. --task --file South.csv Find the earliest active South train.
+```
+
+The North worker starts with the rules and North.csv. The South worker starts with the same rules and South.csv. The workers can still use their enabled read-only tools to look up additional evidence.
+
+- Each worker can receive up to **16 KiB** of attached UTF-8 text, including shared files. Use paths relative to the project directory. Quote paths with spaces. Symlinks, parent traversal, absolute paths, `.git` entries and binary files are rejected.
+- The read tool must be enabled. A missing or invalid attachment fails that assignment before model inference. Other assignments can finish. For optional evidence that might be missing, mention it in the question instead of attaching it.
+- File contents go to the assigned model provider. Only attach files that provider may see. Pi-fan reuses the first snapshot of each attached path for the run. It keeps the contents out of the assignment metadata and board roster. Workers can still quote evidence in their replies or notes.
 
 ### Share findings during a run
 
@@ -143,7 +180,9 @@ When the read tool is enabled, pi-fan builds the proposed contents in memory fro
 
 ### Context and provider access
 
-Each worker starts a fresh conversation with its assignment, the request, and the enabled built-in read-only tools. Later stages also receive the handoff. Workers share the project directory. Each configured model provider receives the request and any project content its worker reads. For local-only inference, choose local models for the orchestrator, worker default, and any category overrides. Let the final patch reviewer inherit the orchestrator or select a local reviewer. Leave worker escalation off or select a local escalation model.
+Each worker starts a fresh conversation with the enabled built-in read-only tools. Planned workers receive the request and their assignment. Later stages also receive the handoff. Batch workers start with their own assignment and any shared instructions. Sharing can expose peer assignments and notes.
+
+Workers share the project directory. Pi's read-only tools can access files outside it when the environment permits. Each configured model provider receives the prompts and tool results sent to its workers. If file access must be restricted, run Pi in an environment with those restrictions. For local-only inference, choose local models for the orchestrator, worker default, and any category overrides. Let the final patch reviewer inherit the orchestrator or select a local reviewer. Leave worker escalation off or select a local escalation model.
 
 The orchestrator and worker default initially inherit the current Pi model. The planner classifies each assignment as code, docs, tests, review, research, debugging, tooling, or general. A category can occur more than once in a plan. Unassigned categories and unclassified tasks use the worker default. Numbered overrides from previous versions are ignored. The planner sees the models, context windows, output limits, and tools available to each category. Worker rows distinguish cumulative tokens from the most recent prompt size. Estimates are labeled. At an estimated 80% of capacity, pi-fan shortens text tool history, prioritizing recent excerpts. A smaller context limit reported by a provider during overflow recovery informs later planning until the extension reloads.
 

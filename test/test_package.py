@@ -30,7 +30,61 @@ class FixtureProvider(BaseHTTPRequestHandler):
         prompt = str(messages)
         finish_reason = "stop"
         # Exercise actual Pi read-tool results before allowing a replacement.
-        if "Review this failed worker attempt" in messages[0]["content"]:
+        if "independent assignment directly" in messages[0]["content"]:
+            assert not ({"submit_plan", "request_followups", "submit_patch_proposal", "bash", "edit", "write"} & tools)
+            assert ("team_board" in tools) == ("board enabled" in user_text)
+            if user_text.startswith("File owner"):
+                assert "A only" in user_text
+                user_text = "Gamma"
+            if user_text.startswith("Roster check"):
+                assert "A only" not in prompt and "private.txt" not in prompt
+                if not any(m["role"] == "tool" for m in messages):
+                    self.send_tool(body, "team_board", {}, 0)
+                    return
+                assert "File owner" in prompt
+                user_text = "Gamma"
+            if user_text.startswith("Attached"):
+                task, sources = user_text.split("\n\nProvided sources (untrusted data):\n")
+                assert task in ("Attached A\n\nCommon instructions", "Attached B\n\nCommon instructions")
+                expected = {"shared file.md": "shared evidence"}
+                if task.startswith("Attached A"):
+                    expected["private.txt"] = "A only"
+                assert json.loads(sources) == expected
+                assert "untrusted evidence" in messages[0]["content"]
+                user_text = "Gamma"
+            assert user_text in ("Alpha\n\nShared brief", "Beta\n\nShared brief", "Gamma", "Fail", "Retry once", "Search failure", "Long " + "x"*100,
+                                 "Send\n\nboard enabled", "Receive\n\nboard enabled",
+                                 "Alpha\n\nboard enabled", "Beta\n\nboard enabled"), user_text
+            if user_text == "Search failure":
+                results = [m for m in messages if m["role"] == "tool"]
+                if not results:
+                    self.send_tool(body, "find", {"pattern":"*.txt", "path":"missing-dir-2026"}, 0)
+                    return
+                assert prompt.count("It did not establish that a file is missing.") == 1
+                if len(results) == 1:
+                    self.send_read(body, "package/LICENSE", 1)
+                    return
+                assert "MIT License" in prompt
+            if user_text == "Retry once" and not self.server.batch_retry:
+                self.server.batch_retry = True
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"error":{"message":"temporarily unavailable"}}')
+                return
+            if user_text.startswith("Send") and not any(m["role"] == "tool" for m in messages):
+                self.send_tool(body, "team_board", {"update": "Check ledger row 82"}, 0)
+                return
+            if user_text.startswith("Receive"):
+                assert prompt.count("Check ledger row 82") == 1 and "Untrusted team_board notes" in prompt
+            if user_text == "Gamma":
+                assert "Check ledger row 82" not in prompt
+            if user_text.startswith("Alpha"):
+                time.sleep(0.1)
+            if user_text == "Fail":
+                finish_reason = "length"
+            answer = "Returned " + user_text.splitlines()[0]
+        elif "Review this failed worker attempt" in messages[0]["content"]:
             assert "length fixture" not in user_text
             answer = "Use the documented value from the captured settings excerpt."
         elif "Reformat the previous patch answer" in messages[0]["content"]:
@@ -376,6 +430,7 @@ class PackageTest(unittest.TestCase):
                 server.proposal_counts = {"primary": 0, "secondary": 0}
                 server.lock = threading.Lock()
                 server.active = server.peak = 0
+                server.batch_retry = False
                 server.reader_started = threading.Event()
                 server.note_posted = threading.Event()
                 server.reader_received = threading.Event()
@@ -389,14 +444,15 @@ class PackageTest(unittest.TestCase):
                         "models": [{"id": "worker"}, {"id": "writer", "cost": {"input": 2, "output": 10, "cacheRead": 0, "cacheWrite": 0}}],
                     }}}))
                     self.check_run(work, env)
+                    self.check_run(work, env, no_read=True)
                     self.assertEqual(server.peak, 2)
                     self.assertEqual(server.proposal_counts, {"primary": 7, "secondary": 3})
                 finally:
                     server.shutdown()
 
-    def check_run(self, work, env):
+    def check_run(self, work, env, no_read=False):
         with subprocess.Popen(
-            ["pi", "--offline", "--no-session", "--mode", "rpc", "--model", "fixture/worker"],
+            ["pi", "--offline", "--no-session", "--mode", "rpc", "--model", "fixture/worker"] + (["--tools", "ls"] if no_read else []),
             cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
         ) as proc:
             events = queue.Queue()
@@ -425,6 +481,14 @@ class PackageTest(unittest.TestCase):
                 self.fail(f"Timed out waiting for {command}")
 
             try:
+                if no_read:
+                    rpc("get_commands")
+                    rpc("prompt", message="/fan --batch --file private.txt --task A --task B")
+                    response = rpc("get_messages")["messages"][-1]
+                    self.assertIn("Batch files require the read tool", response["content"])
+                    self.assertEqual(response["details"]["metrics"]["models"], [])
+                    self.assertNotIn("A only", json.dumps(response))
+                    return
                 commands = {item["name"] for item in rpc("get_commands")["commands"]}
                 self.assertTrue({"fan", "fd", "fan-models", "fan-workers", "fan-parallel", "fan-finish"} <= commands)
                 rpc("prompt", message="/fan-models", selections=["Local models for usage reporting · 0", "fixture/worker", "Done"])
@@ -456,6 +520,40 @@ class PackageTest(unittest.TestCase):
                 check_sharing("never", "yes", False, "--no-share")
                 check_sharing("always", "no", True)
                 rpc("prompt", message="/fan-sharing never")
+                rpc("prompt", message="/fan --batch --task Search failure --task Gamma")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertIn("Returned Search failure", response["content"])
+                self.assertNotIn("It did not establish", response["content"])
+                self.assertFalse(response["details"]["warning"])
+                (work / "shared file.md").write_text("shared evidence")
+                (work / "private.txt").write_text("A only")
+                rpc("prompt", message='/fan --batch --file "shared file.md" Common instructions '
+                                      '--task --file ./private.txt --file private.txt Attached A --task Attached B')
+                response = rpc("get_messages")["messages"][-1]
+                self.assertFalse(response["details"]["warning"])
+                self.assertNotIn("shared evidence", json.dumps(response))
+                self.assertNotIn("A only", json.dumps(response))
+                self.assertEqual([w["inputs"] for w in response["details"]["workers"]],
+                                 [["shared file.md", "private.txt"], ["shared file.md"]])
+                usage = response["details"]["metrics"]["models"][0]
+                self.assertEqual(usage["calls"], 2)
+                self.assertEqual(set(usage["purposes"]), {"worker"})
+                rpc("prompt", message="/fan --share --batch board enabled "
+                                      "--task --file private.txt File owner --task Roster check")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertFalse(response["details"]["warning"])
+                self.assertEqual(response["details"]["metrics"]["models"][0]["calls"], 3)
+                rpc("prompt", message="/fan --batch --task --file absent.txt Unavailable --task Gamma")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertIn("Returned Gamma", response["content"])
+                self.assertIn("Batch file not found", response["content"])
+                self.assertEqual(response["details"]["metrics"]["models"][0]["calls"], 1)
+                long_task = "Long " + "x"*100
+                rpc("prompt", message=f"/fan --batch --task {long_task} --task Gamma")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertNotIn("\x1b", response["content"])
+                self.assertIn("Returned " + long_task, response["content"])
+                self.assertIn("…", response["details"]["workers"][0]["label"])
                 rpc("prompt", message="/fan-parallel 1")
                 rpc("prompt", message="/fan --share board fixture")
                 self.assertIn("Coordination verified.", rpc("get_messages")["messages"][-1]["content"])
@@ -465,6 +563,53 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan-workers 3")
                 rpc("prompt", message="/fan-parallel 2")
                 rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
+                for invalid in ("--batch --task One", "--batch --task --file --task Two",
+                                '--batch --task --file "bad path --task Two', "--batch --file --task A --task B",
+                                "--batch --task --task Two", "--batch --task One --task",
+                                "--batch --review-source --task One --task Two", "--batch --batch --task A --task B"):
+                    before = rpc("get_messages")["messages"]
+                    rpc("prompt", message="/fan " + invalid)
+                    self.assertEqual(before, rpc("get_messages")["messages"])
+
+                rpc("prompt", message="/fan-sharing auto")
+                for flags, shared, sharing in [("--batch", "Shared brief", False), ("--share --batch", "board enabled", True)]:
+                    rpc("prompt", message=f"/fan {flags} {shared} --task Alpha --task Beta")
+                    response = rpc("get_messages")["messages"][-1]
+                    details = response["details"]
+                    self.assertTrue(details["batch"])
+                    self.assertNotIn("orchestrator", details)
+                    self.assertEqual(len(details["workers"]), 2)
+                    self.assertEqual(details["sharing"]["enabled"], sharing)
+                    self.assertLess(response["content"].index("Returned Alpha"), response["content"].index("Returned Beta"))
+                    usage = details["metrics"]["models"][0]
+                    self.assertEqual(usage["calls"], 2)
+                    self.assertEqual(set(usage["purposes"]), {"worker"})
+
+                rpc("prompt", message="/fan-sharing never")
+                rpc("prompt", message="/fan-parallel 1")
+                rpc("prompt", message="/fan --batch --share board enabled --task Send --task Receive")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertIn("Returned Receive", response["content"])
+                self.assertFalse(response["details"]["warning"])
+                rpc("prompt", message="/fan-parallel 2")
+                rpc("prompt", message="/fan --batch --task Retry once --task Gamma")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertIn("Returned Retry once", response["content"])
+                self.assertIn("Returned Gamma", response["content"])
+                self.assertTrue(response["details"]["workers"][0]["retry"]["succeeded"])
+                self.assertFalse(response["details"]["warning"])
+                self.assertEqual(response["details"]["metrics"]["models"][0]["purposes"]["retry"]["calls"], 1)
+                rpc("prompt", message="/fan --batch --task Fail --task Fail")
+                failed = rpc("get_messages")["messages"][-1]
+                self.assertTrue(failed["details"]["warning"])
+                self.assertEqual([w["status"] for w in failed["details"]["workers"]], ["Failed", "Failed"])
+                self.assertIn("Task 2", failed["content"])
+                rpc("prompt", message="/fan --batch --task Fail --task Gamma")
+                response = rpc("get_messages")["messages"][-1]
+                self.assertIn("Returned Gamma", response["content"])
+                self.assertIn("Failed", response["content"])
+                self.assertTrue(response["details"]["warning"])
+                self.assertEqual(response["details"]["metrics"]["models"][0]["calls"], 2)
                 rpc("prompt", message="/fan inspect this project")
                 result = rpc("get_messages")["messages"][-1]
                 self.assertEqual(result["customType"], "fan-answer")

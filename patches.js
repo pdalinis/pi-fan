@@ -13,20 +13,43 @@ function target(root, name) {
   for (const part of name.split("/")) {
     path = join(path, part);
     const stat = lstatSync(path, { throwIfNoEntry: false });
-    if (stat?.isSymbolicLink()) throw new Error("Symlink in patch path: " + name);
+    if (stat?.isSymbolicLink()) throw new Error("Symlink in project path: " + name);
   }
   return path;
 }
 
-function snapshot(root, name) {
+const batchLimit = 16 * 1024;
+const batchLimitMessage = "Batch files exceed 16 KiB per worker. Supply fewer files or use ordinary reads.";
+
+function snapshot(root, name, limit = Infinity) {
   const file = target(root, name);
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return null;
   if (!stat.isFile()) throw new Error("Expected a regular file: " + name);
+  if (stat.size > limit) throw new Error(batchLimitMessage);
   const bytes = readFileSync(file);
   const text = bytes.toString("utf8");
   if (text.includes("\0") || !Buffer.from(text).equals(bytes)) throw new Error("Expected UTF-8 text: " + name);
   return { text, executable: Boolean(stat.mode & 0o111), hash: createHash("sha256").update(bytes).digest("hex") };
+}
+
+// Keep source snapshots local to a single batch. Never include their contents in task or board metadata.
+export function batchSources(cwd, paths, cache) {
+  const root = realpathSync(cwd);
+  const sources = Object.create(null);
+  let remaining = batchLimit;
+  for (const name of new Set(paths)) {
+    if (!cache.has(name)) {
+      const source = snapshot(root, name, remaining);
+      if (!source) throw new Error("Batch file not found: " + name);
+      cache.set(name, source.text);
+    }
+    const text = cache.get(name);
+    remaining -= Buffer.byteLength(text);
+    if (remaining < 0) throw new Error(batchLimitMessage);
+    sources[name] = text;
+  }
+  return JSON.stringify(sources);
 }
 
 // Supply Pi's read tool with the exact bytes fingerprinted for this attempt.

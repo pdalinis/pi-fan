@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 
+from search_tools import prepare_search
+
 MODEL = "minicpm5-15b-q5"
 CASES = {
     "patch_review": (
@@ -34,7 +36,7 @@ def local_setup():
     return "local", MODEL, provider, {}
 
 
-def trial(case, share, *, planner_question=None, sharing_mode=None, fixture=None, passive=False, evidence=False, hybrid=False, parallel=2, fixed=False, selective=False, deduplicate=False, reuse_reads=True, inject=True, report_guidance=None, worker_background=None, worker_cap=None, replay=None, collect_reports=False, fixed_plan=None, live_review=False, transform=None, model_setup=None, worker_setup=None, workers=None, reviewer_setup=None):
+def trial(case, share, *, planner_question=None, sharing_mode=None, fixture=None, passive=False, evidence=False, hybrid=False, parallel=2, fixed=False, selective=False, deduplicate=False, reuse_reads=True, inject=True, report_guidance=None, worker_background=None, worker_cap=None, replay=None, collect_reports=False, fixed_plan=None, live_review=False, transform=None, model_setup=None, worker_setup=None, workers=None, reviewer_setup=None, restore_search=True):
     assert sum((share, passive, evidence, hybrid)) <= 1
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -54,6 +56,8 @@ def trial(case, share, *, planner_question=None, sharing_mode=None, fixture=None
                 shutil.copy(Path("manual-test") / name, work)
         profile = root / "profile"
         profile.mkdir()
+        if restore_search:
+            prepare_search(profile)
         provider_name, model_id, provider, credentials = (model_setup or local_setup)()
         providers = {provider_name: provider}
         if worker_setup or reviewer_setup:
