@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0]
+
+- Added `--files-only` to run attached batches without lookup tools or the worker board.
+- Added `/fan --batch --each "reports/*.csv"` for one read-only task per matching file.
+- Added `--format json` to return ordered batch results with per-task errors.
+- Published [file-batch measurements](https://github.com/pdalinis/pi-fan/blob/v0.7.0/docs/benchmarks/files-only.md) and [evidence verification experiments](https://github.com/pdalinis/pi-fan/blob/v0.7.0/docs/benchmarks/batch-quotes.md). Existing defaults are unchanged.
+
 ## [0.6.0]
 
 - Added `/fan --batch` for explicit, independent read-only tasks. Each worker returns a labeled answer directly. Existing defaults are unchanged.

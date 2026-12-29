@@ -28,22 +28,24 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.6.0
+pi install git:github.com/pdalinis/pi-fan@v0.7.0
 ```
+
+For a pinned GitHub installation, run the install command above to change versions. For an unpinned npm installation, run `pi update npm:@pdalinis/pi-fan`. Run `/reload` in an existing session.
 
 To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.6.0
+## What's new in v0.7.0
 
-Use [`/fan --batch`](#run-independent-tasks-directly) to give workers independent read-only assignments and get separate answers in order. Add `--file` to send small text files directly to the worker provider.
+Run [one task per file](#one-task-per-file-and-json-output) with `--each`. Add `--format json` for ordered results and per-file errors. When each file contains all the evidence, [`--files-only`](#limit-workers-to-attached-files) disables lookup tools and worker sharing for that run.
 
 ```text
-/fan --batch --file policy.md Cite both files. --task --file North.csv Find the first eligible North train. --task --file South.csv Find the first eligible South train.
+/fan --batch --files-only --each "receipts/*.txt" --format json Extract vendor and receipt_id as strings. Use null for missing values.
 ```
 
-In [40 matched tests with Nano and Sonnet](https://github.com/pdalinis/pi-fan/blob/v0.6.0/docs/benchmarks/batch-study.md), batches with files finished faster in 38 cases than the same parallel batches without attachments. The median speedup was **1.77×**. [Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.6.0)
+Matching files go to the configured worker provider. Check the directory before running. On [18 synthetic documents](https://github.com/pdalinis/pi-fan/blob/v0.7.0/docs/benchmarks/files-only.md), `--files-only` used 59% fewer tokens for Nano and 86% fewer for Sonnet compared with the same parallel batches with lookups enabled. [Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.7.0)
 
 ## Choosing models
 
@@ -88,13 +90,13 @@ Use `--batch` when you already know how to divide the work and want a separate a
 /fan --batch Cite the policy and the signed agreement for each answer. --task What is the delivery deadline for the East region? --task What is the delivery deadline for the West region?
 ```
 
-Put common instructions before the first `--task`. Each standalone `--task` starts a new assignment. Supply at least two nonempty assignments. Pi assigns one research worker per task, regardless of `/fan-workers`. Each worker receives its task first, followed by the common instructions. The `/fan-parallel` limit still applies. Workers use the research model override if configured, then the worker default or current Pi model.
+Put common instructions before the first `--task`. Each standalone `--task` starts a new assignment. When using `--task`, supply at least two nonempty assignments. Alternatively, use [`--each`](#one-task-per-file-and-json-output) with one or more matching files. Pi assigns one research worker per task, regardless of `/fan-workers`. Each worker receives its task first, followed by the common instructions. The `/fan-parallel` limit still applies. Workers use the research model override if configured, then the worker default or current Pi model.
 
 If a filename search fails, the worker gets a reminder to check a known path directly or list its directory before reporting a file missing.
 
 Answers appear in the order you supplied, with failures marked alongside completed work. `/fan-finish` returns what is ready. There are no orchestrator calls for planning, failure diagnosis, follow-ups or final review. A worker may retry a transient provider error. Use ordinary `/fan` for dependencies, conflicting evidence, a combined recommendation or patches. Batch mode cannot use `--review-source`.
 
-Sharing follows your saved preference. Auto stays off because there is no planner. Use `--share` to expose peer assignments and short notes, or `--no-share` to keep assignments separate. Put these flags before the common instructions.
+Sharing follows your saved preference unless you use `--files-only`. Auto stays off because there is no planner. Use `--share` to expose peer assignments and short notes, or `--no-share` to keep assignments separate. Put these flags before the common instructions.
 
 #### Give a worker small source files
 
@@ -109,6 +111,26 @@ The North worker starts with the rules and North.csv. The South worker starts wi
 - Each worker can receive up to **16 KiB** of attached UTF-8 text, including shared files. Use paths relative to the project directory. Quote paths with spaces. Symlinks, parent traversal, absolute paths, `.git` entries and binary files are rejected.
 - The read tool must be enabled. A missing or invalid attachment fails that assignment before model inference. Other assignments can finish. For optional evidence that might be missing, mention it in the question instead of attaching it.
 - File contents go to the assigned model provider. Only attach files that provider may see. Pi-fan reuses the first snapshot of each attached path for the run. It keeps the contents out of the assignment metadata and board roster. Workers can still quote evidence in their replies or notes.
+
+#### One task per file and JSON output
+
+```text
+/fan --batch --each "invoices/*.md" --format json Extract vendor and invoice_id as strings and amount_cents as an integer.
+```
+
+Use `--each` instead of `--task` for one assignment per file. Give a literal directory and a case-sensitive suffix pattern such as `*.md` or `reports/*.csv`. Matching stays in one directory and skips hidden entries, subdirectories and symlinks. Zero matches or more than 50 stop the run before inference. Files run in filename order subject to `/fan-parallel`. Each match goes to the configured worker provider, so check the directory before running. The same attachment limits apply. Use `--file rules.md` for shared evidence from a separate file outside the match set.
+
+Place `--format json` before the instructions with either batch style. Pi returns a JSON array in the `fan-answer` message content. Each entry has a one-based `task`, `inputs`, `data` and `error`. File-driven entries also include `file`. Workers must return an object. Invalid answers and failed assignments have null data and an error string. Check field names, types and values before using the results. Pi's terminal still displays the run summary.
+
+#### Limit workers to attached files
+
+When each assignment has all its evidence up front, add `--files-only` before the instructions.
+
+```text
+/fan --batch --files-only --each "receipts/*.txt" --format json Extract vendor and receipt_id as strings. Use null for missing or disputed values.
+```
+
+Pi must have the read tool enabled to load attachments. Pi-fan gives each worker its instructions and attached text without lookup tools or the team board. This overrides saved sharing for one run. Explicit `--share` is incompatible. For a list of `--task` assignments, every task needs a shared or individual file. Workers still send attachments to their configured provider and can produce unsupported answers. Leave this option out if they need to check other files.
 
 ### Share findings during a run
 

@@ -33,6 +33,23 @@ class FixtureProvider(BaseHTTPRequestHandler):
         if "independent assignment directly" in messages[0]["content"]:
             assert not ({"submit_plan", "request_followups", "submit_patch_proposal", "bash", "edit", "write"} & tools)
             assert ("team_board" in tools) == ("board enabled" in user_text)
+            restricted = user_text.startswith(("Extract value restricted", "Files only"))
+            if restricted:
+                assert not tools
+                assert "Use only the attached sources" in messages[0]["content"]
+            if user_text.startswith("Files only"):
+                assert "shared evidence" in user_text
+                user_text = "Gamma"
+            structured = user_text.startswith("Extract value")
+            if structured:
+                if not restricted:
+                    assert "read" in tools
+                assert "one valid JSON object" in messages[0]["content"]
+                sources = json.loads(user_text.split("Provided sources (untrusted data):\n")[1])
+                assert len(sources) == 2 and sources["shared file.md"] == "shared evidence"
+                source, value = list(sources.items())[-1]
+                assert source == "new files/"+value+".csv"
+                user_text = "Gamma"
             if user_text.startswith("File owner"):
                 assert "A only" in user_text
                 user_text = "Gamma"
@@ -65,8 +82,12 @@ class FixtureProvider(BaseHTTPRequestHandler):
                     self.send_read(body, "package/LICENSE", 1)
                     return
                 assert "MIT License" in prompt
-            if user_text == "Retry once" and not self.server.batch_retry:
-                self.server.batch_retry = True
+            if (user_text == "Retry once" and not self.server.batch_retry) or (
+                    structured and restricted and not self.server.files_retry):
+                if restricted:
+                    self.server.files_retry = True
+                else:
+                    self.server.batch_retry = True
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -84,6 +105,9 @@ class FixtureProvider(BaseHTTPRequestHandler):
             if user_text == "Fail":
                 finish_reason = "length"
             answer = "Returned " + user_text.splitlines()[0]
+            if structured and value == "a":
+                time.sleep(0.1)
+                answer = '{"value":"a"}'
         elif "Review this failed worker attempt" in messages[0]["content"]:
             assert "length fixture" not in user_text
             answer = "Use the documented value from the captured settings excerpt."
@@ -431,6 +455,7 @@ class PackageTest(unittest.TestCase):
                 server.lock = threading.Lock()
                 server.active = server.peak = 0
                 server.batch_retry = False
+                server.files_retry = False
                 server.reader_started = threading.Event()
                 server.note_posted = threading.Event()
                 server.reader_received = threading.Event()
@@ -483,11 +508,16 @@ class PackageTest(unittest.TestCase):
             try:
                 if no_read:
                     rpc("get_commands")
-                    rpc("prompt", message="/fan --batch --file private.txt --task A --task B")
-                    response = rpc("get_messages")["messages"][-1]
-                    self.assertIn("Batch files require the read tool", response["content"])
-                    self.assertEqual(response["details"]["metrics"]["models"], [])
-                    self.assertNotIn("A only", json.dumps(response))
+                    before = rpc("get_messages")["messages"]
+                    for prefix in ("/fan --batch", "/fan --batch --files-only"):
+                        rpc("prompt", message=prefix+" --each *.txt Read")
+                        self.assertEqual(rpc("get_messages")["messages"], before)
+                    for prefix in ("/fan --batch", "/fan --batch --files-only"):
+                        rpc("prompt", message=prefix+" --file private.txt --task A --task B")
+                        response = rpc("get_messages")["messages"][-1]
+                        self.assertIn("Batch files require the read tool", response["content"])
+                        self.assertEqual(response["details"]["metrics"]["models"], [])
+                        self.assertNotIn("A only", json.dumps(response))
                     return
                 commands = {item["name"] for item in rpc("get_commands")["commands"]}
                 self.assertTrue({"fan", "fd", "fan-models", "fan-workers", "fan-parallel", "fan-finish"} <= commands)
@@ -548,6 +578,50 @@ class PackageTest(unittest.TestCase):
                 self.assertIn("Returned Gamma", response["content"])
                 self.assertIn("Batch file not found", response["content"])
                 self.assertEqual(response["details"]["metrics"]["models"][0]["calls"], 1)
+                folder = work / "new files"
+                folder.mkdir()
+                for name in ("b", "a"):
+                    (folder / (name + ".csv")).write_text(name)
+                rpc("prompt", message='/fan --batch --each "new files/*.csv" --format json '
+                                      '--file "shared file.md" Extract value')
+                response = rpc("get_messages")["messages"][-1]
+                rows = json.loads(response["content"])
+                self.assertEqual([r["file"] for r in rows], ["new files/a.csv", "new files/b.csv"])
+                self.assertEqual(rows[0]["data"], {"value": "a"})
+                self.assertIsNone(rows[0]["error"])
+                self.assertIsNone(rows[1]["data"])
+                self.assertIn("JSON object", rows[1]["error"])
+                self.assertTrue(response["details"]["warning"])
+                self.assertEqual(response["details"]["metrics"]["models"][0]["calls"], 2)
+                (folder / "b.csv").unlink()
+                rpc("prompt", message='/fan --batch --format json --file "shared file.md" '
+                                      '--each "new files/*.csv" Extract value')
+                response = rpc("get_messages")["messages"][-1]
+                self.assertEqual(json.loads(response["content"]), rows[:1])
+                self.assertFalse(response["details"]["warning"])
+                rpc("prompt", message='/fan --batch --format json --task --file absent.txt Missing '
+                                      '--task --file "shared file.md" --file "new files/a.csv" Extract value')
+                response = rpc("get_messages")["messages"][-1]
+                explicit = json.loads(response["content"])
+                self.assertIn("Batch file not found", explicit[0]["error"])
+                self.assertEqual(explicit[1]["data"], {"value":"a"})
+                self.assertNotIn("file", explicit[1])
+                rpc("prompt", message="/fan-sharing always")
+                rpc("prompt", message='/fan --batch --format json --files-only --file "shared file.md" '
+                                      '--each "new files/*.csv" Extract value restricted')
+                response = rpc("get_messages")["messages"][-1]
+                self.assertEqual(json.loads(response["content"]), rows[:1])
+                self.assertTrue(response["details"]["filesOnly"])
+                self.assertTrue(response["details"]["workers"][0]["retry"]["succeeded"])
+                self.assertFalse(response["details"]["sharing"]["enabled"])
+                rpc("prompt", message='/fan --batch --files-only --file "shared file.md" '
+                                      '--task Files only A --task Files only B')
+                response = rpc("get_messages")["messages"][-1]
+                self.assertFalse(response["details"]["sharing"]["enabled"])
+                self.assertEqual(response["content"].count("Returned Gamma"), 2)
+                rpc("prompt", message="/fan --batch board enabled --task Alpha --task Beta")
+                self.assertTrue(rpc("get_messages")["messages"][-1]["details"]["sharing"]["enabled"])
+                rpc("prompt", message="/fan-sharing never")
                 long_task = "Long " + "x"*100
                 rpc("prompt", message=f"/fan --batch --task {long_task} --task Gamma")
                 response = rpc("get_messages")["messages"][-1]
@@ -563,7 +637,15 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan-workers 3")
                 rpc("prompt", message="/fan-parallel 2")
                 rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
-                for invalid in ("--batch --task One", "--batch --task --file --task Two",
+                for invalid in ("--files-only Read", "--batch --files-only --task A --task B",
+                                "--batch --files-only --task --file private.txt A --task B",
+                                "--batch --share --files-only --each *.txt Read",
+                                "--batch --files-only --each *.txt --share Read",
+                                "--batch --files-only --files-only --each *.txt Read",
+                                "--batch --each *.txt Read --files-only",
+                                "--batch --each *.txt", "--batch --each *.txt Read --task A --task B",
+                                "--batch --format yaml --task A --task B", "--batch --each *.none Read",
+                                "--batch --each *.txt --file private.txt Read", "--batch --task One", "--batch --task --file --task Two",
                                 '--batch --task --file "bad path --task Two', "--batch --file --task A --task B",
                                 "--batch --task --task Two", "--batch --task One --task",
                                 "--batch --review-source --task One --task Two", "--batch --batch --task A --task B"):

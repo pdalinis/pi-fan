@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -16,6 +16,38 @@ function target(root, name) {
     if (stat?.isSymbolicLink()) throw new Error("Symlink in project path: " + name);
   }
   return path;
+}
+
+// A single literal directory and a filename suffix keep automatic uploads bounded.
+export function batchFiles(cwd, pattern) {
+  const slash = pattern.lastIndexOf("/");
+  const directory = pattern.slice(0, slash + 1);
+  const glob = pattern.slice(slash + 1);
+  if (!/^\*\.[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(glob) ||
+      /[*?[\]]/.test(directory) || directory.startsWith("/") || directory.includes("//")) {
+    throw new Error("Use a single directory and a pattern like reports/*.md.");
+  }
+  const root = realpathSync(cwd);
+  const folder = directory ? target(root, directory.slice(0, -1)) : root;
+  const names = [];
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (entry.name.startsWith(".") || !entry.isFile() || !entry.name.endsWith(glob.slice(1))) continue;
+    const name = directory + entry.name;
+    target(root, name);
+    names.push(name);
+    if (names.length > 50) throw new Error("More than 50 files matched. Narrow the pattern.");
+  }
+  if (!names.length) throw new Error("No regular files matched " + pattern);
+  return names.sort();
+}
+
+export function batchObject(answer) {
+  let value;
+  const fenced = /^\s*```(?:json)?\s*\n([\s\S]*?)\n\s*```\s*$/i.exec(answer);
+  try { value = JSON.parse(fenced ? fenced[1] : answer); } catch {}
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Worker did not return a JSON object.");
+  return value;
 }
 
 const batchLimit = 16 * 1024;

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { assignPatchOwners, batchSources, checkPatch, combineProposals, parseProposal, proposalReads } from "../patches.js";
+import { assignPatchOwners, batchFiles, batchObject, batchSources, checkPatch, combineProposals, parseProposal, proposalReads } from "../patches.js";
 
 async function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "fan-test-"));
@@ -156,4 +156,26 @@ test("batch inputs are bounded project text snapshots, reused only within one ca
   assert.throws(() => load(["larger"]), /16 KiB/);
   writeFileSync(join(root, "__proto__"), "special");
   assert.equal(load(["__proto__"]).__proto__, "special");
+});
+
+test("file batches stay in one directory and sort visible regular files", async t => {
+  const { root, file } = await fixture(t);
+  writeFileSync(join(root, "z.txt"), "");
+  writeFileSync(join(root, ".hidden.txt"), "");
+  symlinkSync(file, join(root, "alias.txt"));
+  symlinkSync(root, join(root, "link"));
+  assert.deepEqual(batchFiles(root, "*.txt"), ["a file.txt", "z.txt"]);
+  for (const pattern of ["../*.txt", "link/*.txt", ".git/*.txt", "/*.txt", "*.csv", "**/*.txt", "*", "a*.txt"])
+    assert.throws(() => batchFiles(root, pattern));
+  for (let i = 0; i < 48; i++) writeFileSync(join(root, i + ".txt"), "");
+  assert.equal(batchFiles(root, "*.txt").length, 50);
+  writeFileSync(join(root, "extra.txt"), "");
+  assert.throws(() => batchFiles(root, "*.txt"), /50/);
+});
+
+test("structured answers require one JSON object", () => {
+  assert.deepEqual(batchObject('{"a":null}'), { a: null });
+  assert.deepEqual(batchObject('```json\n{"a":1}\n```'), { a: 1 });
+  for (const input of ["", "[]", "null", "false", "42", "{} {}", "~~~json {} ~~~"])
+    assert.throws(() => batchObject(input), /JSON object/);
 });

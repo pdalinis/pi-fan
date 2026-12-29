@@ -1,5 +1,13 @@
 # Research beyond codebases
 
+[Self-contained file batches](../docs/benchmarks/files-only.md) compares lookup tools with `--files-only`. Run `python3 -B benchmark/analyze_files_only.py` to check the saved trials.
+
+[Quotation checks](../docs/benchmarks/batch-quotes.md) measures literal evidence matching and selective retries on 66 files. Run `python3 -B benchmark/analyze_batch_quotes.py` for offline validation.
+
+[Incomplete documents](../docs/benchmarks/batch-documents.md) tests file batches on minutes, email threads and deployment logs. Recompute scores offline with `python3 -B benchmark/analyze_batch_documents.py`.
+
+[File-driven batches](../docs/benchmarks/batch-each.md) compares ordered JSON extraction and selective verification. Check saved answers offline with `python3 -B -m unittest discover -s benchmark -p test_batch_each.py`.
+
 [Small files in direct batches](../docs/benchmarks/batch-study.md) tests the new `--file` argument, task prompts, source presentation and ordinary Pi controls. [Detailed results](../docs/benchmarks/batch-study-tables.md) link to every saved run. Verify the archive offline with `python3 -B benchmark/analyze_batch_study.py`.
 
 [File lookup and the search-enabled repeat](../docs/benchmarks/file-lookup.md) cover a missing `fd` dependency in earlier offline profiles. Use `python3 -B benchmark/batch_validation.py --recheck` to score the fresh controls and batches.
