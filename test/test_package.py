@@ -33,7 +33,28 @@ class FixtureProvider(BaseHTTPRequestHandler):
         prompt = str(messages)
         finish_reason = "stop"
         # Exercise actual Pi read-tool results before allowing a replacement.
-        if "Audit a structured extraction" in messages[0]["content"]:
+        if "Process independent records" in messages[0]["content"]:
+            assert not tools and "Extract scores" in user_text
+            records = json.JSONDecoder().raw_decode(user_text[user_text.index("[{"):])[0]
+            assert all("record" in item for item in records)
+            if "selected columns" in user_text:
+                assert all(set(e["record"]) == {"amount","name"} for e in records)
+                assert "discarded" not in user_text
+            if body["model"] == "writer":
+                assert [e["record"]["code"] for e in records] == ["0002"]
+            answer = json.dumps({"results":[{"id":e["id"],"data":{"score":int(e["record"]["amount"])}}
+                                for e in reversed(records) if body["model"]=="writer" or e["record"].get("code")!="0002"]})
+        elif "Audit a structured extraction" in messages[0]["content"] and "rows.jsonl" in user_text:
+            request,_ = json.JSONDecoder().raw_decode(user_text)
+            assert not tools and len(request["sources"])==1
+            row = json.loads(request["sources"][0]["text"])
+            if "selected columns" in user_text:
+                assert row == {"amount":7,"name":"Ada"}
+                assert "discarded" not in user_text
+            else:
+                assert row["code"]=="a"
+            answer='{"decision":"confirm"}'
+        elif "Audit a structured extraction" in messages[0]["content"]:
             assert not tools
             request,_ = json.JSONDecoder().raw_decode(user_text)
             assert request["proposed"] == {"score":7}
@@ -485,7 +506,7 @@ class PackageTest(unittest.TestCase):
             with tarfile.open(archive) as package:
                 self.assertEqual(set(package.getnames()), {
                     "package/" + name for name in
-                    ("index.js", "patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
+                    ("index.js", "patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "batch-records.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
                 })
                 (work / "package").mkdir()
                 for member in package.getmembers():
@@ -902,6 +923,60 @@ class PackageTest(unittest.TestCase):
                 sampled = check_saved(prefix+'--review sample:25 --task Good output --task Good output',3,[])
                 self.assertEqual(sampled["details"]["review"]["calls"],1)
                 (work/"unsafe-profile.json").write_text('{"overwrite":true}')
+                dataset = work/"rows.csv"
+                dataset.write_text('code,amount,note\n0001,1,"hello, world"\n0002,2,"line\nbreak"\n0003,3,other\n0004,4,more\n0005,5,end\n')
+                base = '/fan --batch --input rows.csv --key code --schema "score schema.json" --resume rows --retry-model fixture/writer '
+                instr = 'Extract scores'
+                cold = preview(base+'--chunk-size 2 --dry-run '+instr,["run"]*5)
+                self.assertEqual(cold["initialCalls"],3)
+                self.assertEqual([r["chunk"] for r in cold["rows"]],[1,1,2,2,3])
+                self.assertNotIn("hello",str(cold))
+                preview(base+'--chunk-size 2 --max-calls 2 '+instr,["run"]*5,True)
+                result = check_saved(base+'--chunk-size 2 --max-calls 4 --output old.jsonl '+instr,4,[])
+                rows = json.loads(result["content"])
+                self.assertEqual([r["key"] for r in rows],["0001","0002","0003","0004","0005"])
+                self.assertEqual([r["data"]["score"] for r in rows],[1,2,3,4,5])
+                self.assertEqual([w.get("model") for w in result["details"]["workers"]].count("fixture/writer"),1)
+                self.assertEqual(result["details"]["budget"]["used"],4)
+                cached = check_saved(base+'--chunk-size auto --max-calls 0 '+instr,0,list(range(5)))
+                self.assertEqual(cached["content"],result["content"])
+                dataset.write_text('code,amount,note\n0005,5,end\n0003,8,other\n0004,4,more\n0001,1,"hello, world"\n0006,6,new\n')
+                diff = base+'--compare old.jsonl --chunk-size 10 '
+                plan = preview(diff+'--dry-run '+instr,["reuse","run","reuse","reuse","run"])
+                self.assertEqual(plan["initialCalls"],1)
+                changes = check_saved(diff+'--max-calls 1 --changes-only --output delta.csv '+instr,1,[0,2,3])
+                self.assertEqual(changes["details"]["comparison"],dict(added=1,changed=1,removed=1,unchanged=3,failed=0))
+                rows = json.loads(changes["content"])
+                self.assertEqual([(r["key"],r["change"]) for r in rows],[("0003","changed"),("0006","added"),("0002","removed")])
+                with (work/"delta.csv").open(newline="") as f:
+                    self.assertEqual([r["key"] for r in csv_module.DictReader(f)],["0003","0006","0002"])
+                cached_rows = list(range(5))
+                check_saved(diff+'--output full.jsonl '+instr,0,cached_rows)
+                check_saved(diff+'--output delta.jsonl --changes-only '+instr,0,cached_rows)
+                quiet = base+'--compare full.jsonl --changes-only --max-calls 0 '
+                empty = check_saved(quiet+'--output empty.csv '+instr,0,cached_rows)
+                self.assertEqual(json.loads(empty["content"]),[])
+                self.assertEqual(empty["details"]["comparison"]["unchanged"],5)
+                self.assertIn('"key","change"',(work/"empty.csv").read_text())
+                check_saved(base+'--refresh 0005 --max-calls 1 '+instr,1,[1,2,3,4])
+                (work/"dup.csv").write_text("code,amount\n1,2\n1,3\n")
+                (work/"rows.jsonl").write_text('{"code":"a","amount":7}\n{"code":"b","amount":7}\n')
+                (work/"dataset-job.json").write_text(json.dumps({"instructions":instr,"schema":"score schema.json","verify":"cross.json","chunkSize":2}))
+                json_job = '/fan --batch --input rows.jsonl --profile dataset-job.json --key code --review all --review-limit 1 --max-calls 2 '
+                reviewed = check_saved(json_job,2,[])
+                self.assertEqual(reviewed["details"]["review"]["confirmed"],1)
+                self.assertEqual(reviewed["details"]["conflicts"],2)
+                self.assertEqual(reviewed["details"]["review"]["skipped"],1)
+                (work/"rows.jsonl").write_text('{"code":"a","amount":7,"name":"Ada","old":"discarded"}\n')
+                projected = ('/fan --batch --input rows.jsonl --key code --column amount --column name '
+                             '--resume projected --review all ')
+                extract = "Extract scores from selected columns"
+                info = preview(projected+"--dry-run "+extract,["run"])
+                self.assertEqual(info["dataset"]["columns"],["amount","name"])
+                result = check_saved(projected+extract,2,[])
+                self.assertEqual(result["details"]["review"]["confirmed"],1)
+                (work/"rows.jsonl").write_text('{"code":"a","amount":7,"name":"Ada","old":"discarded again"}\n')
+                check_saved(projected+"--max-calls 0 "+extract,0,[0])
                 long_task = "Long " + "x"*100
                 rpc("prompt", message=f"/fan --batch --task {long_task} --task Gamma")
                 response = rpc("get_messages")["messages"][-1]
@@ -936,6 +1011,24 @@ class PackageTest(unittest.TestCase):
                                 '--batch --files-only --review all --review-limit -1 --file private.txt --task A --task B',
                                 '--batch --files-only --profile unsafe-profile.json --file private.txt --task A --task B',
                                 '--batch --files-only --profile job.json --file job.json --task A --task B',
+                                '--batch --input dup.csv --key code Read',
+                                '--batch --input rows.csv --chunk-size 26 Read',
+                                '--batch --input rows.csv --chunk-size -1 Read',
+                                '--batch --input rows.csv --compare old.jsonl Read',
+                                '--batch --input rows.csv --changes-only Read',
+                                '--batch --input rows.csv --each *.txt Read',
+                                '--batch --input rows.csv --file rows.csv Read',
+                                '--batch --input rows.csv --task Read --task Read',
+                                '--batch --input rows.csv --overwrite --output rows.csv Read',
+                                '--batch --input rows.csv --key code --compare old.jsonl --overwrite --output old.jsonl Read',
+                                '--batch --input rows.csv --key missing Read',
+                                '--batch --input rows.csv --column missing Read',
+                                '--batch --input rows.csv --column code --column code Read',
+                                '--batch --column code --each *.txt Read',
+                                '--batch --input rows.csv --key amount --compare old.jsonl Read',
+                                '--batch --input rows.csv --key code --compare delta.jsonl Read',
+                                '--batch --input ../rows.csv Read',
+                                '--batch --input rows.csv --input rows.csv Read',
                                 '--batch --output scores.csv --task A --task B',
                                 '--batch --output ../out.csv --task A --task B',
                                 '--batch --overwrite --task A --task B',
@@ -1149,6 +1242,13 @@ class PackageTest(unittest.TestCase):
                 different = rpc("get_messages")["messages"][-1]["details"]["workers"][0]
                 self.assertEqual(different["status"], "Done")
                 self.assertNotIn("retry", different)
+                if os.environ.get("PI_FAN_STRESS"):
+                    values = list(range(5000))
+                    (work/"stress.csv").write_text("code,amount\n"+"".join(f"s{i},{i}\n" for i in values))
+                    cmd = "/fan --batch --input stress.csv --key code --chunk-size 25 --max-calls 200 Extract scores"
+                    large = check_saved(cmd,200,[])
+                    self.assertEqual(large["details"]["dataset"]["chunks"],200)
+                    self.assertEqual([r["data"]["score"] for r in json.loads(large["content"])],values)
             finally:
                 proc.terminate()
                 try:

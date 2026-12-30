@@ -81,6 +81,7 @@ def trial(case, share, *, planner_question=None, sharing_mode=None, fixture=None
         shutil.copy("batch-resume.js", root)
         shutil.copy("batch-output.js", root)
         shutil.copy("batch-review.js", root)
+        shutil.copy("batch-records.js", root)
         (root / "package.json").write_text('{"type":"module"}')
         source = Path("index.js").read_text()
         if fixed:

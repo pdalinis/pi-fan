@@ -58,3 +58,14 @@ test("source enum guidance omits the entire private catalog and the failed answe
   assert.throws(() => rules.validate({label: "code AA-1"}, ["code AA-1"]), error =>
     error.message.includes("Copy only") && !/AA-1|private-ID/.test(error.message));
 });
+
+test("allowNull permits explicit null while keeping source checks for supplied values", () => {
+  const rules = parse({ fields: { room: { source: true, allowNull: true } } });
+  rules.validate({ room: null }, []);
+  rules.validate({ room: "R-02" }, ["Use R-02"]);
+  assert.throws(() => rules.validate({}, ["R-02"]));
+  assert.throws(() => rules.validate({ room: "R-01" }, ["Use R-02"]));
+  assert.throws(() => parse({ fields: { room: { allowNull: true } } }));
+  assert.throws(() => parse({ fields: { room: { allowNull: true, nonempty: true } } }));
+  assert.throws(() => parse({ fields: { room: { allowNull: false, source: true } } }));
+});

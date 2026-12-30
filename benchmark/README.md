@@ -1,5 +1,7 @@
 # Research beyond codebases
 
+[Record batches](../docs/benchmarks/record-batches.md) compare CSV and JSONL extraction with different group sizes on Nano and Sonnet. Regrade the archived results with `python3 -B benchmark/analyze_records.py`.
+
 [Structured batch review](../docs/benchmarks/batch-review.md) compares two worker models, selective and full review, and the effects of accepting suggestions. Run `python3 -B benchmark/analyze_review_batches.py` for offline scoring.
 
 [Batch previews and call limits](../docs/benchmarks/batch-limits.md) compares preview counts to live work, including edits, refreshes and cached exports.

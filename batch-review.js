@@ -39,7 +39,7 @@ export function reviewPlan(rows, options, sources, conflicts, seed) {
     const reasons = options.mode === "uncertain" ? signals(row.data, sources(row)) : [options.mode];
     if (conflicts?.has(row.task)) reasons.unshift("conflict");
     if (!reasons.length) continue;
-    const rank = options.percent ? (seed ? resumeKey(seed, row.file ?? row.task, "sample") : randomInt(2 ** 32))
+    const rank = options.percent ? (seed ? resumeKey(seed, row.key ?? row.file ?? row.task, "sample") : randomInt(2 ** 32))
       : -(reasons.length + (reasons.includes("conflict") ? 10 : 0));
     selected.push({ row, reasons, rank });
   }

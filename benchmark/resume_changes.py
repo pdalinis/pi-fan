@@ -27,7 +27,7 @@ def changes():
             providers[name] = provider
             env.update(credentials)
         (profile / "models.json").write_text(json.dumps({"providers": providers}))
-        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js"):
+        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "batch-records.js"):
             shutil.copy(f, root)
         (root / "package.json").write_text('{"type":"module"}')
         schema = work / "schema.json"

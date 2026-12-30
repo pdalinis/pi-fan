@@ -28,7 +28,7 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.10.0
+pi install git:github.com/pdalinis/pi-fan@v0.11.0
 ```
 
 For a pinned GitHub installation, run the install command above to change versions. For an unpinned npm installation, run `pi update npm:@pdalinis/pi-fan`. Run `/reload` in an existing session.
@@ -37,17 +37,21 @@ To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.10.0
+## What's new in v0.11.0
 
-Preview an attached-file batch before sending documents to a model. Remove `--dry-run` to process up to ten model calls and export the results.
+[Process records from CSV or JSONL](#process-records-from-csv-or-jsonl). Preview the work before sending records to a model.
 
 ```text
-/fan --batch --files-only --resume invoices --each "invoices/*.txt" --dry-run --max-calls 10 --output invoices.jsonl Extract vendor and amount.
+/fan --batch --input customers.csv --key customer_id --column note --chunk-size auto --resume customers --dry-run Extract renewal_date from the note. Use null when absent.
 ```
+
+Remove `--dry-run` and add `--output previous.jsonl` to save the results. After editing or reordering the file, use `--compare previous.jsonl --changes-only --output changes.jsonl` to export changes. The checkpoint reuses unchanged records.
+
+The default sends one record per request. Group records only when they can safely share a model context. In the [record benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.11.0/docs/benchmarks/record-batches.md), larger groups sped up uniform shipping data but sometimes mixed up event notices.
 
 [Request a second opinion](#request-a-second-opinion) on selected rows, a sample or every successful answer. Review is opt-in. Suggestions preserve the original data unless you add `--accept-corrections`. You can also [check for conflicting records](#find-conflicting-records) and [reuse a profile](#reuse-a-batch-profile).
 
-[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.10.0) · [Review benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.10.0/docs/benchmarks/batch-review.md) · [Call limits](https://github.com/pdalinis/pi-fan/blob/v0.10.0/docs/benchmarks/batch-limits.md) · [Verification and export](https://github.com/pdalinis/pi-fan/blob/v0.10.0/docs/benchmarks/verification-export.md)
+[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.11.0) · [Review benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.11.0/docs/benchmarks/batch-review.md) · [Call limits](https://github.com/pdalinis/pi-fan/blob/v0.11.0/docs/benchmarks/batch-limits.md) · [Verification and export](https://github.com/pdalinis/pi-fan/blob/v0.11.0/docs/benchmarks/verification-export.md)
 
 ## Choosing models
 
@@ -93,7 +97,7 @@ Use `--batch` when you already know how to divide the work and want a separate a
 /fan --batch Cite the policy and the signed agreement for each answer. --task What is the delivery deadline for the East region? --task What is the delivery deadline for the West region?
 ```
 
-Put common instructions before the first `--task`. Each standalone `--task` starts a new assignment. When using `--task`, supply at least two nonempty assignments. Alternatively, use [`--each`](#one-task-per-file-and-json-output) with one or more matching files. Pi assigns one research worker per task, regardless of `/fan-workers`. Each worker receives its task first, followed by the common instructions. The `/fan-parallel` limit still applies. Workers use the research model override if configured, then the worker default or current Pi model.
+Put common instructions before the first `--task`. Each standalone `--task` starts a new assignment. When using `--task`, supply at least two nonempty assignments. You can also use [`--each`](#one-task-per-file-and-json-output) with one or more matching files or [`--input`](#process-records-from-csv-or-jsonl) for a dataset. Pi assigns one research worker per task, regardless of `/fan-workers`. Each worker receives its task first, followed by the common instructions. The `/fan-parallel` limit still applies. Workers use the research model override if configured, then the worker default or current Pi model.
 
 If a filename search fails, the worker gets a reminder to check a known path directly or list its directory before reporting a file missing.
 
@@ -135,6 +139,28 @@ When each assignment has all its evidence up front, add `--files-only` before th
 
 Pi must have the read tool enabled to load attachments. Pi-fan gives each worker its instructions and attached text without lookup tools or the team board. This overrides saved sharing for one run. Explicit `--share` is incompatible. For a list of `--task` assignments, every task needs a shared or individual file. Workers still send attachments to their configured provider and can produce unsupported answers. Leave this option out if they need to check other files.
 
+#### Process records from CSV or JSONL
+
+Use `--input` when each row answers the same question. For a file with `customer_id` and `note` columns, preview the work, then save a full result.
+
+```text
+/fan --batch --input customers.csv --key customer_id --column note --chunk-size 5 --resume customers --dry-run Extract the renewal date from the note as renewal_date. Use null when absent.
+/fan --batch --input customers.csv --key customer_id --column note --chunk-size 5 --resume customers --output previous.jsonl Extract the renewal date from the note as renewal_date. Use null when absent.
+```
+
+After updating the file, run the same instructions with the checkpoint and the previous export.
+
+```text
+/fan --batch --input customers.csv --key customer_id --column note --chunk-size 5 --resume customers --compare previous.jsonl --changes-only --output changes.jsonl Extract the renewal date from the note as renewal_date. Use null when absent.
+```
+
+- **Input.** Choose one project-relative UTF-8 file up to 16 MiB with 1–5,000 records. Each record may use up to 16 KiB as compact JSON. CSV needs distinct nonblank headers and consistent column counts. Quoted commas, escaped quotes and multiline fields work. CSV values stay strings. JSONL needs one object per nonblank line. Quote long numeric identifiers to preserve precision.
+- **Fields.** By default the entire record goes to the model. Repeat `--column` to select specific top-level fields by exact name. All rows must have those fields. The examples send only `note` for extraction and review. The customer ID stays in the local result and export. Include it as a column too if the task needs it. Editing excluded fields leaves saved results reusable when the key stays the same.
+- **Privacy.** Each request contains one record by default. `--chunk-size 2` through `25` lets multiple records share one model context. Only group records that can safely be seen together. `auto` groups up to ten using record length and model limits. These are upper bounds and a single long record may still exceed a small model's context. Input mode implies `--files-only` and JSON output. Lookup tools and sharing are off. Use it separately from `--task`, `--each` and `--file`.
+- **Identity.** Results follow input order. `key` defaults to the one-based row number as text. Set `--key` to a unique top-level string or safe integer field to keep matches across reordering. Numeric 1 and string "1" count as the same key. With `--resume`, pi-fan reuses successful records even if you change chunk size or edit a neighbor. Use `--refresh 0012` to redo that key. Use a fresh checkpoint when comparing chunk sizes.
+- **Calls.** Preview the pending chunks with `--dry-run`. The initial budget reserves one call per chunk. `--retry-model same` retries missing or invalid rows together once. An unreadable reply or unknown ID can invalidate the whole chunk. Validation and optional reviews use each row's own source. Reviews cost one call per selected uncached row. Usage for a shared call appears on its first record. Use the model totals for accounting.
+- **Comparison.** Supply a full pi-fan JSONL export with the same key field. Pi-fan compares returned `data` by key locally. Editing an input can yield an unchanged result. Full output labels each row `added`, `changed`, `unchanged` or `failed` and appends `removed` keys with null data. Omit `--changes-only` to save the next full baseline. A changes-only export retains conflicts and unresolved reviews, marks JSONL rows with `partial: true` and cannot serve as a baseline. No changes produce an empty JSONL file or a CSV header. Comparison alone does not reuse work.
+
 #### Resume or update a batch
 
 Add `--resume` and a name to a `--files-only` batch. Run the same command after interruption or after editing files.
@@ -150,7 +176,7 @@ Each successful answer is saved immediately. Pi-fan checks current file access a
 - Use `/fan-clear receipts` to delete all saved versions for that name in the current project. Names are case-sensitive, start with a letter or digit and allow up to 64 ASCII letters, digits, underscores and hyphens. Stop other sessions using the same checkpoint first.
 - **Storage is opt-in.** Answers can include sensitive material. They persist unencrypted in `~/.pi/agent/pi-fan/checkpoints/batches.sqlite` by default, scoped to the Pi profile, real project directory and name. The database stores hashes of requests and the answers, which may quote attachments. Clearing a checkpoint leaves Pi conversation history intact. Batches without `--resume` skip this storage.
 
-Only attached-file batches support resume. Workers with lookup tools or a shared board can see changes outside these inputs.
+Attached-file and record batches support resume. Workers with lookup tools or a shared board can see changes outside these inputs.
 
 #### Preview a batch and limit model calls
 
@@ -166,7 +192,7 @@ The first command returns a JSON plan with one action per assignment. `run` need
 
 The second command allows ten calls. Pi-fan checks the files and saved answers again at execution time. If an input fails or the initial calls exceed the limit, Pi-fan returns a plan with `blocked: true` before starting any workers. This also preserves any existing export and answers selected for refresh. The third command uses a zero limit to export only when every answer is reusable.
 
-Both flags require `--files-only`. Use a nonnegative whole number for `--max-calls`. Each new assignment gets one reserved call. Retries compete for the remaining calls in execution order. A row that needs a retry when none remain reports an error. The cap counts Pi-fan requests to the model registry, including calls that fail. Provider-internal retries, token usage and charges are outside this limit. Leave both flags off to retain ordinary partial processing.
+Both flags require `--files-only`. Use a nonnegative whole number for `--max-calls`. Each new assignment gets one reserved call. With `--input`, each pending chunk gets one. Retries compete for the remaining calls in execution order. A row that needs a retry when none remain reports an error. The cap counts Pi-fan requests to the model registry, including calls that fail. Provider-internal retries, token usage and charges are outside this limit. Leave both flags off to retain ordinary partial processing.
 
 For automation, check `details.preview` before reading the result array. A preview or blocked command returns a JSON object. A completed capped run includes `details.budget` with `limit`, `initialCalls` and `used`.
 
@@ -220,9 +246,9 @@ For receipts where the ID must appear in the original text and the amount must b
 
 Rules are a project-relative UTF-8 JSON file up to 16 KiB. They require the read tool. Keep the file separate from attachments. Pi-fan runs the checks locally. A retry can disclose the failed check, including field names and bounds. Use `--files-only` to disable worker lookups.
 
-- All referenced fields must be present at the top level and non-null, even if the schema permits null. Omit checks on fields where missing information is acceptable.
+- Referenced fields must be present at the top level. Field checks reject null by default. For nullable extractions, use a rule such as `"room": {"source": true, "allowNull": true}`. This accepts explicit null when permitted by the schema. It still rejects an absent field. Other checks such as sums and uniqueness still require values.
 - In `fields`, use inclusive numeric `minimum` and `maximum`, a scalar `enum`, or `"nonempty": true` to reject blank text and empty arrays or objects. Zero and false count as values.
-- `"source": true` requires a nonblank, case-sensitive substring of the current file with `--each`, or of an attachment with `--task`. A superseded ID can still match. Review the selected facts.
+- `"source": true` requires a nonblank, case-sensitive substring of the current file with `--each`, or of an attachment with `--task`. With `--input`, only scalar values within the current record and selected columns count as evidence. A superseded ID can still match. Review the selected facts.
 - For a schema with separate amounts, add `"sums": [{"fields":["net","tax"],"total":"gross"}]` to check exact safe integer sums, such as cents. Use `"compare": [{"left":"tax","op":"<=","right":"net"}]` for numeric comparisons with `<`, `<=`, `>` or `>=`. Strict `==` and `!=` also accept strings and booleans.
 
 Export requires Pi's active write tool. The extension saves one file after processing and keeps the results in the session even if saving fails. Choose a project-relative path in an existing directory outside the input pattern. Symlinks and input files are rejected. Use `--overwrite` to replace an existing output. An export can contain sensitive text and persists independently of checkpoints.
@@ -242,7 +268,7 @@ Review is opt-in and implies JSON. By default the reviewer uses the model that p
 | --- | --- |
 | `--review uncertain` | Rows in conflict first, then rows with more distinct signals. Signals include nulls, blank text, empty collections and text or numbers missing verbatim from the source. |
 | `--review all` | Every successful row, subject to the limits. |
-| `--review sample:10` | A random 10% of successful rows, rounded up. Choose 1–100. A checkpoint name makes the sample repeatable for the same set of filenames or task numbers. |
+| `--review sample:10` | A random 10% of successful rows, rounded up. Choose 1–100. A checkpoint name makes the sample repeatable for the same set of record keys, filenames or task numbers. |
 
 The reviewer receives the assignment, its attachments, schema if present and proposed object. It has no lookup tools. Consider which provider may see sensitive documents. A calculated number can trigger review even when correct. A plausible but outdated identifier can escape selection.
 
@@ -286,7 +312,7 @@ Save defaults in a trusted project-relative UTF-8 JSON file up to 16 KiB, outsid
 /fan --batch --files-only --profile receipts-job.json --each "receipts/*.txt" --resume receipts --review-limit 2 --output receipts.jsonl
 ```
 
-You can also specify `workerModel` and `reviewModel`. Inspect profiles before use because they can select providers and supply instructions. Command-line settings and shared instructions override matching defaults. All paths resolve from the project directory. Profiles cannot select attachments, enable writes, name checkpoints or accept corrections.
+You can also specify `workerModel` and `reviewModel`. Profiles for `--input` can set `chunkSize` to a whole number from 1 to 25 or `"auto"`. Inspect profiles before use because they can select providers and supply instructions. Command-line settings and shared instructions override matching defaults. All paths resolve from the project directory. Profiles cannot select attachments, enable writes, name checkpoints or accept corrections.
 
 ### Share findings during a run
 

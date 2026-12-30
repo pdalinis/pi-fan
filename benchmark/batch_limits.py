@@ -24,7 +24,7 @@ def study(model, serial_first):
             **credentials,
         }
         (profile / "models.json").write_text(json.dumps({"providers": {name: provider}}))
-        for file in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js"):
+        for file in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "batch-records.js"):
             shutil.copy(file, root)
         (root / "package.json").write_text('{"type":"module"}')
         (work / "schema.json").write_text(json.dumps(SCHEMA))

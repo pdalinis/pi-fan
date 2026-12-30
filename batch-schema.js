@@ -103,7 +103,7 @@ export function batchSchema(text) {
   try { rule = JSON.parse(text); } catch { fail("expected valid JSON."); }
   if (rule?.type !== "object") fail("the root must have type object.");
   const check = compile(rule, 0);
-  return { fields: Object.keys(rule.properties), prompt: JSON.stringify(rule), validate(value) {
+  return { required: rule.required ?? [], fields: Object.keys(rule.properties), prompt: JSON.stringify(rule), validate(value) {
     const message = check(value, "$");
     if (message) throw new Error("Batch schema mismatch: " + message);
   } };
@@ -142,8 +142,10 @@ export function batchVerification(text, schema) {
   for (const [name, rule] of Object.entries(fields)) {
     checkName(name);
     if (!object(rule) || !Object.keys(rule).length) failRule("empty field check.");
+    if (rule.allowNull && (rule.nonempty || Object.keys(rule).length === 1))
+      failRule("allowNull requires a value check and cannot be combined with nonempty.");
     for (const [k,v] of Object.entries(rule)) {
-      if (k === "source" || k === "nonempty") {
+      if (k === "source" || k === "nonempty" || k === "allowNull") {
         if (v !== true) failRule(k + " must be true.");
         if (k === "source") needsSource = true;
       } else if (k === "minimum" || k === "maximum") {
@@ -211,6 +213,7 @@ export function batchVerification(text, schema) {
       for (const [key, rule] of Object.entries(fields)) {
         const name = JSON.stringify(key);
         const value = Object.hasOwn(data, key) ? data[key] : undefined;
+        if (value === null && rule.allowNull) continue;
         if (value == null || rule.nonempty && (typeof value === "string" && !value.trim() ||
             Array.isArray(value) && !value.length || object(value) && !Object.keys(value).length))
           mismatch(name + " needs a nonempty value");
@@ -248,11 +251,14 @@ export function applyBatchProfile(common, text) {
   if (!object(profile) || !Object.keys(profile).length) throw new Error("Expected a nonempty profile object.");
   const fields = { schema: "schemaPath", verify: "verifyPath", workerModel: "workerModel",
     retryModel: "retryModel", reviewModel: "reviewModel", review: "review", instructions: "text",
-    reviewLimit: "reviewLimit", maxCalls: "maxCalls" };
+    reviewLimit: "reviewLimit", chunkSize: "chunkSize", maxCalls: "maxCalls" };
   for (const [name, value] of Object.entries(profile)) {
     if (!Object.hasOwn(fields, name)) throw new Error("Unsupported profile option: " + name);
     const key = fields[name];
-    if (key === "maxCalls" || key === "reviewLimit") {
+    if (key === "chunkSize") {
+      if (value !== "auto" && (!Number.isInteger(value) || value < 1 || value > 25))
+        throw new Error("chunkSize must be 1–25 or auto.");
+    } else if (key === "maxCalls" || key === "reviewLimit") {
       if (!Number.isSafeInteger(value) || value < 0) throw new Error(name + " must be a nonnegative integer.");
     } else if (typeof value !== "string" || !value.trim()) throw new Error(name + " must be a nonempty string.");
     if (common[key] === undefined || common[key] === "") common[key] = value;

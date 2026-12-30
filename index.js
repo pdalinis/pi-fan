@@ -1,3 +1,4 @@
+import { transientError, recordSources, readRecords, compareRecords, chunkSize, chunks, processRecords, recordSystem } from "./batch-records.js";
 import { reviewOptions, reviewPlan, reviewRequest, reviewRows } from "./batch-review.js";
 import { batchOutput } from "./batch-output.js";
 import { callBudget, openResume, resumeKey } from "./batch-resume.js";
@@ -412,19 +413,20 @@ function batchInstructions(batch, worker) {
 
 // Map only supported switches to internal fields. No command text is evaluated.
 const batchOptions = {
+  input: "input", column: "column", key: "key", "chunk-size": "chunkSize", compare: "compare", "changes-only": "changesOnly",
   "files-only": "filesOnly", "dry-run": "dryRun", overwrite: "overwrite", "accept-corrections": "acceptCorrections",
   "max-calls": "maxCalls", "review-limit": "reviewLimit", review: "review", "review-model": "reviewModel",
   "worker-model": "workerModel", "retry-model": "retryModel", schema: "schemaPath", verify: "verifyPath",
   profile: "profile", output: "output", resume: "resume", refresh: "refresh"
 };
-const batchSwitches = new Set(["filesOnly", "dryRun", "overwrite", "acceptCorrections"]);
-const batchPaths = new Set(["file", "each", "schemaPath", "verifyPath", "refresh", "profile", "output"]);
+const batchSwitches = new Set(["changesOnly", "filesOnly", "dryRun", "overwrite", "acceptCorrections"]);
+const batchPaths = new Set(["input", "compare", "file", "each", "schemaPath", "verifyPath", "profile", "output"]);
 const batchFlag = new RegExp("--(?:" + Object.keys(batchOptions).join("|") + ")(?=\\s|=|$)");
 const leadingBatchFlag = new RegExp("^" + batchFlag.source);
 const misplacedBatchFlag = new RegExp("(?:^|\\s)" + batchFlag.source);
 
 function batchPart(text, common = false) {
-  const options = { files: [], refresh: new Set() };
+  const options = { files: [], columns: new Set(), refresh: new Set() };
   while (text.startsWith("--")) {
     const flag = /^--([a-z-]+)(?=\s|=|$)/.exec(text);
     if (!flag) break;
@@ -451,7 +453,10 @@ function batchPart(text, common = false) {
       value = Number(value);
     }
     if (key === "file") options.files.push(value);
-    else if (key === "refresh") options.refresh.add(value);
+    else if (key === "column") {
+      if (options.columns.has(value)) throw new Error("Duplicate --column.");
+      options.columns.add(value);
+    } else if (key === "refresh") options.refresh.add(value);
     else options[key] = value;
     text = text.slice(match[0].length).trimStart();
   }
@@ -464,6 +469,7 @@ function batchPlan(input, ctx, pi, override) {
   const [head, ...rest] = input.split(/(?<!\S)--task(?=\s|$)/);
   const common = batchPart(head.trim(), true);
   if (!common) return;
+  if (common.input) common.filesOnly = true;
   if (common.profile) {
     if (!common.filesOnly || !pi.getActiveTools().includes("read"))
       throw new Error("--profile requires --files-only and the read tool.");
@@ -484,8 +490,30 @@ function batchPlan(input, ctx, pi, override) {
   if (common.resume && !common.filesOnly) throw new Error("--resume requires --files-only so all worker inputs can be checked.");
   if (common.filesOnly && (override === "--share" || /^--share(?=\s|$)/.test(common.text)))
     throw new Error("--files-only cannot be combined with --share.");
-  let parts;
-  if (common.each) {
+  let parts, dataset;
+  if (!common.input && (common.columns.size || common.key || common.chunkSize || common.compare || common.changesOnly))
+    throw new Error("--column, --key, --chunk-size, --changes-only and --compare need --input.");
+  if (common.input) {
+    if (rest.length || common.each || common.files.length || !common.text)
+      throw new Error("--input needs instructions and cannot be combined with --task, --each or --file.");
+    if (!pi.getActiveTools().includes("read")) throw new Error("--input requires the read tool.");
+    if (common.compare && !common.key) throw new Error("--compare requires --key.");
+    if (common.changesOnly && !common.compare) throw new Error("--changes-only requires --compare.");
+    if ([common.profile, common.schemaPath, common.verifyPath, common.compare].includes(common.input))
+      throw new Error("Use a separate input dataset.");
+    const size = chunkSize(common.chunkSize);
+    const records = readRecords(ctx.cwd, common.input, common.key);
+    const previous = common.compare && readRecords(ctx.cwd, common.compare, "key", common.key);
+    dataset = { size, previous, changesOnly: common.changesOnly, key: common.key, columns: [...common.columns] };
+    parts = Array.from(records, ([key, value], index) => {
+      // Use only selected fields for inference, retries, evidence checks and review.
+      const input = dataset.columns.length ? Object.fromEntries(dataset.columns.map(name => {
+        if (!Object.hasOwn(value, name)) throw new Error("Missing --column at record " + (index + 1));
+        return [name, value[name]];
+      })) : value;
+      return { key, record: JSON.stringify(input), text: common.text, files: [common.input], file: common.input };
+    });
+  } else if (common.each) {
     if (rest.length || !common.text) return;
     if (!pi.getActiveTools().includes("read")) throw new Error("Batch files require the read tool.");
     parts = batchFiles(ctx.cwd, common.each).map(file => ({
@@ -501,8 +529,10 @@ function batchPlan(input, ctx, pi, override) {
   }
   if (common.profile && (common.files.includes(common.profile) || parts.some(p => p.files.includes(common.profile))))
     throw new Error("Keep --profile separate from --file and --each inputs.");
+  if (!dataset) common.refresh = new Set([...common.refresh].map(v => v.replace(/^(?:\.\/)+/, "")));
   for (const target of common.refresh) {
-    if (!parts.some((part, i) => (part.file ?? String(i + 1)) === target))
+    if (dataset && !parts.some(part => part.key === target)) throw new Error("--refresh must name a record key.");
+    if (!dataset && !parts.some((part, i) => (part.file ?? String(i + 1)) === target))
       throw new Error(common.each ? "--refresh must name a matched file." : "--refresh must name a task number starting at 1.");
   }
   let schema;
@@ -529,17 +559,17 @@ function batchPlan(input, ctx, pi, override) {
   if (common.overwrite && !common.output) throw new Error("--overwrite requires --output.");
   if (common.output) {
     if (!pi.getActiveTools().includes("write")) throw new Error("Batch export requires the write tool.");
-    const protectedInputs = [common.profile, common.schemaPath, common.verifyPath, ...common.files, ...parts.flatMap(p => p.files)].filter(Boolean);
+    const protectedInputs = [common.compare, common.profile, common.schemaPath, common.verifyPath, ...common.files, ...parts.flatMap(p => p.files)].filter(Boolean);
     output = batchOutput(ctx.cwd, common.output, common.overwrite, new Set(protectedInputs), common.each);
   }
-  const format = schema || verification || output || review ? "json" : common.format;
+  const format = dataset || schema || verification || output || review ? "json" : common.format;
   if (common.retryModel && !format) throw new Error("--retry-model requires --format json or --schema.");
   const retryModel = common.retryModel && common.retryModel !== "same" ? resolveModel(ctx, common.retryModel) : common.retryModel;
   return {
-    mode: "research", format, review, workerModel, dryRun: common.dryRun, maxCalls: common.maxCalls, filesOnly: common.filesOnly, schema, verification, output, retryModel, resume: common.resume, refresh: common.refresh,
-    tasks: parts.map(({ text, files, file }, index) => ({
-      label: "Task " + (index + 1) + " · " + stripVTControlCharacters(truncateToWidth(singleLine(text), 80, "…")),
-      category: "research", stage: 1, deliverable: "findings", file,
+    mode: "research", dataset, format, review, workerModel, dryRun: common.dryRun, maxCalls: common.maxCalls, filesOnly: common.filesOnly, schema, verification, output, retryModel, resume: common.resume, refresh: common.refresh,
+    tasks: parts.map(({ text, files, file, key, record }, index) => ({
+      label: dataset ? "Record " + (index + 1) : "Task " + (index + 1) + " · " + stripVTControlCharacters(truncateToWidth(singleLine(text), 80, "…")),
+      category: "research", stage: 1, deliverable: "findings", file, key, record,
       task: file || !common.text ? text : text + "\n\n" + common.text,
       inputs: [...new Set([...common.files, ...files])]
     }))
@@ -709,7 +739,7 @@ function workerCard(worker, width, theme) {
   const complete = worker.activity === "Done";
   const rail = theme.fg(complete ? "success" : "accent", complete ? "✓ " : "│ ");
   const title = theme.bold(singleLine(worker.label));
-  const clock = seconds(worker.start, worker.end);
+  const clock = worker.reused ? "Reused" : seconds(worker.start, worker.end);
   const name = truncateToWidth(title, Math.max(1, inner - clock.length - 1));
   const header = name + " ".repeat(Math.max(1, inner - visibleWidth(name) - clock.length)) + theme.fg("dim", clock);
   const task = wrapTextWithAnsi(singleLine(worker.task), inner);
@@ -804,7 +834,7 @@ function dashboard(run, theme, width, height) {
   const heading = theme.bold(theme.fg("accent", run.phase));
   const elapsed = seconds(run.start);
   if (run.phase === "Investigating") {
-    const counts = `${done.length}/${run.workers.length} done · ${active.length} active · ${queued.length} queued`;
+    const counts = `${done.length}/${run.workers.length}${run.dataset ? " records" : ""} done · ${active.length} active · ${queued.length} queued`;
     const hint = run.expanded ? "/fd compact" : "/fd details";
     lines.push(heading + "  " + elapsed + theme.fg("dim", "  ·  " + hint + "  ·  /fan-finish"));
     const finished = done.length + failed.length;
@@ -825,7 +855,7 @@ function dashboard(run, theme, width, height) {
     const rows = Math.max(1, Math.floor((height / 2 - lines.length - 3) / 6));
     const limit = run.expanded ? rows * columns : Math.max(1, Math.min(8, Math.floor((height / 2 - lines.length - 3) / 2)));
     if (run.expanded) {
-      lines.push(theme.fg("muted", run.batch ? (run.filesOnly ? "Batch · attached files only" : "Batch · direct worker answers") : "Orchestrator  " + singleLine(modelId(run.model))));
+      lines.push(theme.fg("muted", run.dataset ? "Batch · " + run.dataset.chunks + " initial chunks" : run.batch ? (run.filesOnly ? "Batch · attached files only" : "Batch · direct worker answers") : "Orchestrator  " + singleLine(modelId(run.model))));
       cards(active.slice(0, limit), columns);
     } else {
       for (const w of active.slice(0, limit)) {
@@ -847,23 +877,25 @@ function dashboard(run, theme, width, height) {
     const columns = run.expanded && width >= 88 ? 2 : 1;
     const room = Math.floor(height * 0.65) - lines.length - 2;
     const limit = run.expanded ? Math.max(1, Math.floor(room / 6)) * columns : Math.max(1, room);
-    const recent = done.sort((a, b) => b.end - a.end).slice(0, limit);
+    const recent = done.sort((a, b) => (b.end ?? 0) - (a.end ?? 0)).slice(0, limit);
     if (run.expanded) cards(recent, columns);
     else {
       for (const w of recent) {
         const tokens = w.meter.tokens ? w.meter.tokens.toLocaleString() + " tokens" : "tokens unavailable";
-        const stats = seconds(w.start, w.end) + " · " + tokens;
+        const stats = w.reused ? "Reused" : seconds(w.start, w.end) + " · " + tokens;
         const label = truncateToWidth(singleLine(w.label), Math.max(6, width - visibleWidth(stats) - 4), "…");
         lines.push(theme.fg("success", "✓ ") + label + "  " + stats);
       }
     }
     if (done.length > recent.length) lines.push(theme.fg("dim", `+ ${done.length - recent.length} earlier completions`));
   }
-  for (const w of active.filter(w => w.retry)) {
+  const retrying = active.filter(w => w.retry);
+  for (const w of run.dataset ? retrying.slice(0,3) : retrying) {
     lines.push(theme.fg("warning", (w.retry.started ? "Retrying " : "Diagnosing ") + singleLine(w.label)));
     lines.push(...wrapTextWithAnsi(singleLine(w.retry.error), Math.max(1, width)).slice(0, 2));
   }
-  for (const w of failed) {
+  if (run.dataset && failed.length > 3) lines.push(theme.fg("error", failed.length + " failed records · showing first three"));
+  for (const w of run.dataset ? failed.slice(0,3) : failed) {
     lines.push(theme.fg("error", w.activity + "  " + singleLine(w.label)));
     lines.push(...wrapTextWithAnsi(singleLine(w.error), Math.max(1, width)).slice(0, 2));
   }
@@ -872,7 +904,7 @@ function dashboard(run, theme, width, height) {
 
 function report(pi, run, question, body) {
   const workers = run.workers.map(w => ({
-    stage: w.stage,
+    stage: w.stage, key: w.key, chunk: w.chunk,
     label: singleLine(w.label), task: singleLine(w.task), inputs: run.batch && w.inputs?.length ? w.inputs : undefined, category: w.category, fromModel: w.fromModel, routeReason: w.routeReason, model: modelId(w.model),
     status: w.activity, reused: w.reused, duration: w.start === undefined ? undefined : seconds(w.start, w.end),
     queueMs: w.queueMs + (w.queuedAt == null ? 0 : Date.now() - w.queuedAt),
@@ -886,7 +918,7 @@ function report(pi, run, question, body) {
   const failures = workers.filter(w => w.status === "Failed").length;
   const recovered = workers.filter(w => w.retry?.started && w.status === "Done").length;
   const followups = workers.reduce((n, w) => n + (w.correctionCount ?? Number(Boolean(w.recovery?.followup))), 0);
-  const status = run.phase === "Done" ? `${finished} worker${finished === 1 ? "" : "s"} finished` : run.phase;
+  const status = run.phase === "Done" ? `${finished} ${run.dataset ? "record" : "worker"}${finished === 1 ? "" : "s"} finished` : run.phase;
   const tokens = workers.reduce((sum, w) => sum + w.tokens, run.meter.tokens);
   const stages = run.stages?.map(stage => {
     if (stage.status === "Done") return stage;
@@ -898,7 +930,9 @@ function report(pi, run, question, body) {
   const budget = run.budget ? " · " + run.budget.used + "/" + run.budget.limit + " calls" : "";
   const reviewed = run.review ? " · " + run.review.confirmed + " confirmed · " + run.review.corrected + " corrected · " + run.review.suggested + " suggested · " +
     (run.review.flagged + run.review.failed + run.review.skipped) + " unresolved" : "";
-  const summary = (run.early ? "Finished early · " : "") + status + saved + budget + reviewed + (run.conflicts ? " · " + run.conflicts + " rows in conflict" : "") + (run.output ? " · exported " + singleLine(run.output) : run.outputError ? " · export failed" : "") + (run.checkpointError ? " · checkpoint incomplete" : "") + stageSummary + (followups ? ` · ${followups} follow-up${followups === 1 ? "" : "s"}` : "") + (recovered ? ` · ${recovered} recovered` : "") + (partial ? ` · ${partial} partial` : "") + (failures ? ` · ${failures} failed` : "") + " · " + seconds(run.start) + (tokens ? " · " + tokens.toLocaleString() + " tokens reported" : "");
+  const grouped = run.dataset ? " · " + run.dataset.chunks + " initial chunks" : "";
+  const changes = run.comparison ? " · " + Object.entries(run.comparison).map(([kind, n]) => n + " " + kind).join(", ") : "";
+  const summary = (run.early ? "Finished early · " : "") + status + grouped + changes + saved + budget + reviewed + (run.conflicts ? " · " + run.conflicts + " rows in conflict" : "") + (run.output ? " · exported " + singleLine(run.output) : run.outputError ? " · export failed" : "") + (run.checkpointError ? " · checkpoint incomplete" : "") + stageSummary + (followups ? ` · ${followups} follow-up${followups === 1 ? "" : "s"}` : "") + (recovered ? ` · ${recovered} recovered` : "") + (partial ? ` · ${partial} partial` : "") + (failures ? ` · ${failures} failed` : "") + " · " + seconds(run.start) + (tokens ? " · " + tokens.toLocaleString() + " tokens reported" : "");
   const incidents = workers.filter(w => w.retry || w.status === "Failed");
   if (incidents.length && !run.format) {
     const notes = incidents.map(w => {
@@ -916,7 +950,7 @@ function report(pi, run, question, body) {
   }
   pi.sendMessage({
     customType: "fan-answer", display: true, content: run.format ? body : question + "\n\n" + body,
-    details: { question, summary, conflicts: run.conflicts, review: run.review, budget: run.budget, output: run.output, outputError: run.outputError, checkpoint: run.checkpoint, format: run.format, filesOnly: run.filesOnly, metrics: runMetrics(run), sharing: run.sharing, stages, workers, orchestrator: run.batch ? undefined : modelId(run.model), batch: run.batch, patchReviewer: run.patchReviewer, reviewSourceCount: run.reviewSourceCount, warning: Boolean(run.outputError || run.conflicts || run.review?.suggested || run.review?.flagged || run.review?.failed || run.review?.skipped) || run.checkpointError || run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
+    details: { question, summary, dataset: run.dataset, comparison: run.comparison, conflicts: run.conflicts, review: run.review, budget: run.budget, output: run.output, outputError: run.outputError, checkpoint: run.checkpoint, format: run.format, filesOnly: run.filesOnly, metrics: runMetrics(run), sharing: run.sharing, stages, workers, orchestrator: run.batch ? undefined : modelId(run.model), batch: run.batch, patchReviewer: run.patchReviewer, reviewSourceCount: run.reviewSourceCount, warning: Boolean(run.outputError || run.conflicts || run.review?.suggested || run.review?.flagged || run.review?.failed || run.review?.skipped) || run.checkpointError || run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
   });
 }
 
@@ -967,7 +1001,7 @@ export default function(pi) {
           box.addChild(new Text(theme.bold(`Stage ${stage.number}/${details.stages.length} · ${stage.name} · ${stage.status}`) + (stage.brief ? "\nHandoff · " + singleLine(stage.brief) : ""), 0, 0));
           previousStage = w.stage;
         }
-        const meta = [w.reused ? "Reused" : w.status, w.duration, w.category, w.model, w.inputs?.length && "Files: " + w.inputs.join(", "), w.tokens && w.tokens.toLocaleString() + " tokens"].filter(Boolean).join(" · ");
+        const meta = [w.reused ? "Reused" : w.status, w.chunk && "Chunk " + w.chunk, w.duration, w.category, w.model, w.inputs?.length && "Files: " + w.inputs.join(", "), w.tokens && w.tokens.toLocaleString() + " tokens"].filter(Boolean).join(" · ");
         const lines = [theme.bold(w.label) + "  " + meta, w.task, w.action, w.error && theme.fg("error", singleLine(w.error))];
         if (w.routeReason) lines.push("Model selection · " + (w.fromModel ? w.fromModel + " → " + w.model + " · " : "") + w.routeReason);
         if (w.queueMs !== undefined) lines.push(timingLine(w), w.context);
@@ -1137,7 +1171,7 @@ export default function(pi) {
       try { batch = direct && !reviewSource && batchPlan(question, ctx, pi, override); }
       catch (error) { return ctx.ui.notify(error.message, "error"); }
       if (direct && (!batch || flag.test(question))) {
-        return ctx.ui.notify("Usage: /fan --batch [--files-only [--profile path] [--dry-run] [--max-calls N] [--worker-model provider/id] [--review all|uncertain|sample:N] [--review-model same|provider/id] [--review-limit N] [--accept-corrections] [--resume name [--refresh file|number]]] [--format json | --schema path] [--verify rules.json] [--output results.csv|results.jsonl [--overwrite]] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch workers are read-only.", "error");
+        return ctx.ui.notify("Usage: /fan --batch [--input rows.csv [--key field] [--column name] [--chunk-size 1–25|auto] [--compare previous.jsonl [--changes-only]]] [--files-only [--profile path] [--dry-run] [--max-calls N] [--worker-model provider/id] [--review all|uncertain|sample:N] [--review-model same|provider/id] [--review-limit N] [--accept-corrections] [--resume name [--refresh file|number|key]]] [--format json | --schema path] [--verify rules.json] [--output results.csv|results.jsonl [--overwrite]] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch workers are read-only.", "error");
       }
       if (!question || flag.test(question)) return ctx.ui.notify("Usage: /fan [--share|--no-share] [--review-source] <request>", "info");
       const controller = new AbortController();
@@ -1150,7 +1184,7 @@ export default function(pi) {
       let timer;
       let run, checkpoint;
       try {
-        const inspect = batch && (batch.dryRun || batch.maxCalls !== undefined);
+        const inspect = batch && (batch.dataset || batch.dryRun || batch.maxCalls !== undefined);
         if (batch?.resume) checkpoint = openResume(getAgentDir(), ctx.cwd, batch.resume, Boolean(inspect));
         const config = settings(ctx);
         const model = batch ? undefined : resolveModel(ctx, config.Orchestrator);
@@ -1220,7 +1254,7 @@ export default function(pi) {
         run.stages = numbers.map((number, i) => {
           const group = tasks.filter(task => (task.stage ?? 1) === number);
           const name = group.find(task => typeof task.stageName === "string" && task.stageName.trim())?.stageName;
-          return { number: i + 1, name: name ? singleLine(name) : group.map(task => singleLine(task.label)).join(", "), status: "Waiting" };
+          return { number: i + 1, name: batch?.dataset ? group.length + " input records" : name ? singleLine(name) : group.map(task => singleLine(task.label)).join(", "), status: "Waiting" };
         });
         tasks = numbers.flatMap((number, i) => {
           const group = tasks.filter(task => (task.stage ?? 1) === number);
@@ -1240,16 +1274,29 @@ export default function(pi) {
         const results = new Array(run.workers.length);
         const sourceCache = new Map();
         const occurrences = checkpoint && new Map();
+        const dataset = batch?.dataset;
+        const recordPrompt = dataset && recordSystem(batch.schema);
+        function rowSources(worker, names) {
+          return worker.record ? recordSources(worker.record) : names.map(name => sourceCache.get(name));
+        }
         function validatedAnswer(worker, response) {
           const data = batchObject(response);
           batch.schema?.validate(data);
           if (batch.verification) {
             const names = worker.file ? [worker.file] : worker.inputs;
-            batch.verification.validate(data, names.map(name => sourceCache.get(name)));
+            batch.verification.validate(data, rowSources(worker, names));
           }
           return data;
         }
         function prepare(worker) {
+          if (dataset) {
+            if (!checkpoint) return {};
+            const key = resumeKey(recordPrompt, [worker.task, worker.file, dataset.key, worker.key, worker.record],
+              worker.model, batch.retryModel, batch.verification?.fingerprint);
+            const refresh = batch.refresh.has(worker.key);
+            const saved = !refresh && checkpoint.load(key);
+            return { key, refresh, saved, data: saved && validatedAnswer(worker, saved.answer) };
+          }
           let input = worker.task;
           if (worker.inputs.length) {
             if (!pi.getActiveTools().includes("read")) throw new Error("Batch files require the read tool.");
@@ -1269,23 +1316,23 @@ export default function(pi) {
         }
         function reviewsFor(rows, conflicts) {
           const review = batch.review;
-          const plan = reviewPlan(rows, review, row => (row.file ? [row.file] : row.inputs).map(name => sourceCache.get(name)),
+          const plan = reviewPlan(rows, review, row => rowSources(run.workers[row.task - 1], row.file ? [row.file] : row.inputs),
             conflicts, batch.resume);
           for (const item of plan) {
             const worker = run.workers[item.row.task - 1];
             const model = review.reviewer === "same" ? (item.row.fallback ? batch.retryModel : worker.model) : review.reviewer;
-            const sources = worker.inputs.map(file => ({ file, text: sourceCache.get(file) }));
+            const sources = worker.inputs.map(file => ({ file, text: worker.record ?? sourceCache.get(file) }));
             item.model = model;
             item.id = modelId(model);
             item.request = reviewRequest(worker, item.row.data, sources, batch.schema, model, worker.requestKey);
           }
           return plan;
         }
-        let prepared, budget;
+        let prepared, budget, groups;
         if (inspect) {
           prepared = new Map();
           const rows = run.workers.map(worker => {
-            const row = { task: worker.number, file: worker.file, inputs: worker.inputs, model: modelId(worker.model) };
+            const row = { task: worker.number, key: worker.key, file: worker.file, inputs: worker.inputs, model: modelId(worker.model) };
             try {
               const request = prepare(worker);
               prepared.set(worker, request);
@@ -1300,6 +1347,16 @@ export default function(pi) {
           });
           const pending = rows.filter(row => row.action === "run" || row.action === "refresh");
           const errors = rows.filter(row => row.action === "error").length;
+          if (dataset) {
+            const profile = workerProfile(run.workers[0].model, observedWindows);
+            groups = chunks(pending.map(r => run.workers[r.task - 1]), dataset.size, profile.contextTokens,
+              profile.outputTokenLimit, Buffer.byteLength(recordPrompt + run.workers[0].task + JSON.stringify(batch.schema?.required ?? [])));
+            run.dataset = { columns: dataset.columns.length ? dataset.columns : undefined, records: rows.length, chunkSize: dataset.size, chunks: groups.length };
+            groups.forEach((group, i) => group.forEach(w => {
+              rows[w.number - 1].chunk = w.chunk = i + 1;
+            }));
+          }
+          const initial = dataset ? groups.map(group => group[0].number) : pending.map(row => row.task);
           const limit = batch.maxCalls;
           const review = batch.review;
           let reviewInfo;
@@ -1319,13 +1376,13 @@ export default function(pi) {
               reviewInfo.maxNew = Math.min(missing, reviewInfo.maxNew);
             }
           }
-          const blocked = errors > 0 || (limit !== undefined && pending.length > limit) ||
+          const blocked = errors > 0 || (limit !== undefined && initial.length > limit) ||
             (limit === 0 && reviewInfo?.maxNew > 0);
           if (batch.dryRun || blocked) {
-            const preview = { dryRun: Boolean(batch.dryRun), blocked, limit, review: reviewInfo, initialCalls: pending.length,
+            const preview = { dataset: run.dataset, dryRun: Boolean(batch.dryRun), blocked, limit, review: reviewInfo, initialCalls: initial.length,
               reused: rows.length - pending.length - errors, errors, output: batch.output?.name,
               retryModel: batch.retryModel === "same" ? "same" : batch.retryModel && modelId(batch.retryModel), rows };
-            const summary = (blocked ? "Blocked" : "Dry run") + " · 0 calls made · " + pending.length +
+            const summary = (blocked ? "Blocked" : "Dry run") + " · 0 calls made · " + initial.length +
               " initial calls needed · " + preview.reused + " reusable · " + errors + " errors" +
               (limit === undefined ? "" : " · limit " + limit);
             return pi.sendMessage({ customType: "fan-answer", display: true, content: JSON.stringify(preview, null, 2),
@@ -1337,8 +1394,10 @@ export default function(pi) {
             checkpoint = undefined;
             checkpoint = openResume(getAgentDir(), ctx.cwd, batch.resume);
           }
-          budget = callBudget(limit, pending.map(row => row.task));
-          run.budget = { limit, initialCalls: pending.length, get used() { return budget.used; } };
+          if (limit !== undefined) {
+            budget = callBudget(limit, initial);
+            run.budget = { limit, initialCalls: initial.length, get used() { return budget.used; } };
+          }
         }
         let queue = [];
         let next = 0;
@@ -1348,6 +1407,43 @@ export default function(pi) {
           run.timings.push({ label, start: Date.now(), waited: [] });
         }
         async function dispatchBatch() {
+          if (dataset) {
+            for (const [w, request] of prepared) {
+              if (!request.saved) continue;
+              if (request.saved.fallback) w.model = batch.retryModel;
+              w.routeReason = "Saved batch result";
+              w.data = request.data;
+              w.reused = true;
+              w.queuedAt = undefined;
+              w.activity = "Done";
+            }
+            await processRecords(groups, {
+              parallel, signal: workerSignal, prepared, checkpoint, schema: batch.schema, retryModel: batch.retryModel, budget,
+              validate: validatedAnswer, onUpdate: () => tui?.requestRender(),
+              onSaveError(error) {
+                if (!run.checkpointError) ctx.ui.notify("Could not save record: " + error.message, "warning");
+                run.checkpointError = true;
+              },
+              async ask(first, model, input, retry) {
+                if (!pi.getActiveTools().includes("read")) throw Object.assign(new Error("Read disabled."), { transport: true });
+                let requested = false;
+                const context = { cwd: ctx.cwd, modelRegistry: ctx.modelRegistry, activeTools: [], directBatch: true,
+                  takeCall() {
+                    if (requested) throw new Error("Only one request per chunk attempt.");
+                    budget?.take(first.number);
+                    requested = true;
+                  } };
+                try {
+                  return await ask(context, model, recordPrompt, input, workerSignal, first.meter, () => {}, retry ? "retry" : "worker");
+                } catch (error) {
+                  if (!error.outputLimit && !error.emptyOutput) error.transport = true;
+                  throw error;
+                }
+              }
+            });
+            for (const w of run.workers) results[w.number - 1] = { task: w.label, error: w.error };
+            return;
+          }
           const timing = run.timings.at(-1);
           for (const i of queue.slice(parallel)) {
             const label = singleLine(run.workers[i].label);
@@ -1493,7 +1589,7 @@ export default function(pi) {
                 worker.lastEvent = Date.now();
                 tui?.requestRender();
                 answer = await attempt(worker.retry.guidance + "\n\n" + input);
-              } else if (/^(?:408|429|500|502|503|504)\b|\b(?:ETIMEDOUT|ECONNRESET|rate limit exceeded|request timed out|temporarily unavailable)\b/i.test(worker.retry.error)) {
+              } else if (transientError(worker.retry.error)) {
                 requireSpareCall();
                 worker.activity = "Provider busy · retrying in 2s";
                 worker.retry.guidance = "Retry the original assignment after a two-second delay.";
@@ -1595,7 +1691,7 @@ export default function(pi) {
             run.phase = "Done";
             run.format = batch.format;
             const rows = run.workers.map((w, i) => ({
-              task: i + 1, file: w.file, inputs: w.inputs,
+              task: i + 1, key: w.key, file: w.file, inputs: w.inputs,
               data: w.data ?? null, error: w.error ?? (w.data ? null : w.activity)
             }));
             if (batch.review && run.early) {
@@ -1644,17 +1740,24 @@ export default function(pi) {
               run.conflicts = conflicts.size;
               for (const [task, issues] of conflicts) rows[task - 1].conflicts = issues;
             }
+            if (dataset?.previous) run.comparison = compareRecords(rows, dataset.previous);
+            const delivered = dataset?.changesOnly ? rows.filter(r => r.change !== "unchanged" || r.conflicts ||
+              (r.review && !["confirmed", "corrected"].includes(r.review.status))) : rows;
+            if (dataset) for (const row of delivered) {
+              row.keyField = dataset.key ?? null;
+              if (dataset.changesOnly) row.partial = true;
+            }
             if (batch.output) {
               try {
                 if (!pi.getActiveTools().includes("write")) throw new Error("Batch export requires the write tool.");
-                batch.output.write(rows, batch.schema?.fields);
+                batch.output.write(delivered, batch.schema?.fields, Boolean(dataset?.changesOnly));
                 run.output = batch.output.name;
               } catch (error) {
                 run.outputError = String(error.message ?? error);
                 ctx.ui.notify("Batch export failed: " + run.outputError, "error");
               }
             }
-            return report(pi, run, question, JSON.stringify(rows, null, 2));
+            return report(pi, run, question, JSON.stringify(delivered, null, 2));
           }
           const answers = run.workers.map((worker, i) => {
             const result = results[i];

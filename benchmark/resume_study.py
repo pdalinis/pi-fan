@@ -113,7 +113,7 @@ def trial(model, n, interruptions=True, serial=False, contracts=False):
         env = dict(
             PATH=os.environ["PATH"], HOME=tmp, PI_CODING_AGENT_DIR=str(profile), PI_OFFLINE="1", **credentials
         )
-        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js"):
+        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "batch-records.js"):
             shutil.copy(f, root)
         (root / "package.json").write_text('{"type":"module"}')
         (work / "schema.json").write_text(json.dumps(SCHEMA))

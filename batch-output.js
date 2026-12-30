@@ -10,13 +10,13 @@ function csvCell(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
-export function exportText(rows, csv, fields = []) {
-  if (!csv) return rows.map(row => JSON.stringify(row)).join("\n") + "\n";
+export function exportText(rows, csv, fields = [], delta = false) {
+  if (!csv) return rows.length ? rows.map(row => JSON.stringify(row)).join("\n") + "\n" : "";
   const keys = new Set(fields);
   for (const row of rows) for (const key of Object.keys(row.data ?? {})) keys.add(key);
   const columns = [...keys];
   const line = cells => cells.map(csvCell).join(",") + "\r\n";
-  const extra = ["review", "conflicts"].filter(name => rows.some(row => row[name]));
+  const extra = ["key", "change", "review", "conflicts"].filter(name => (delta && ["key", "change"].includes(name)) || rows.some(row => row[name] !== undefined));
   let result = line(["task", "file", "inputs", "error", ...extra, ...columns.map(k => "data." + k)]);
   for (const row of rows) {
     const data = row.data ?? {};
@@ -55,8 +55,8 @@ export function batchOutput(cwd, name, overwrite, inputs, each) {
   const initial = check();
   return {
     name,
-    write(rows, fields) {
-      const body = exportText(rows, /\.csv$/i.test(name), fields);
+    write(rows, fields, delta) {
+      const body = exportText(rows, /\.csv$/i.test(name), fields, delta);
       if (check() !== initial) throw new Error("Output changed while the batch was running.");
       const tmp = join(dir, ".pi-fan-" + randomUUID());
       const fd = openSync(tmp, "wx", 0o600);

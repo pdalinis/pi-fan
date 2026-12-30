@@ -55,13 +55,14 @@ export function batchObject(answer) {
 const batchLimit = 16 * 1024;
 const batchLimitMessage = "Batch files exceed 16 KiB per worker. Supply fewer files or use ordinary reads.";
 
-function snapshot(root, name, limit = Infinity) {
+export function snapshot(root, name, limit = Infinity, message = batchLimitMessage) {
   const file = target(root, name);
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return null;
   if (!stat.isFile()) throw new Error("Expected a regular file: " + name);
-  if (stat.size > limit) throw new Error(batchLimitMessage);
+  if (stat.size > limit) throw new Error(message);
   const bytes = readFileSync(file);
+  if (bytes.length > limit) throw new Error(message);
   const text = bytes.toString("utf8");
   if (text.includes("\0") || !Buffer.from(text).equals(bytes)) throw new Error("Expected UTF-8 text: " + name);
   return { text, executable: Boolean(stat.mode & 0o111), hash: createHash("sha256").update(bytes).digest("hex") };

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.11.0]
+
+- Process a CSV or JSONL file with `--batch --input`. Group records with `--chunk-size`, preview calls and retry missing or invalid results by row.
+- Limit record contents sent to models with repeatable `--column` selections. Field checks can allow explicit null using `allowNull`.
+- Use `--key` with checkpoints to reuse records after reordering. Compare against a full JSONL export with `--compare` and optionally export just the changes with `--changes-only`.
+
 ## [0.10.0]
 
 - Attached-file batches support optional review of all, selected or sampled rows. Suggestions preserve the worker answer unless you explicitly add `--accept-corrections`.

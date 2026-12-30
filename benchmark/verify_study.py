@@ -90,7 +90,7 @@ def study(kind, model, order, serial=False, faults=False, keys=False):
             providers[name] = provider
             env.update(credentials)
         (profile / "models.json").write_text(json.dumps({"providers": providers}))
-        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js"):
+        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "batch-records.js"):
             shutil.copy(f, root)
         if order == ["catalog"]:
             validator = root / "batch-schema.js"
