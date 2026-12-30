@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync, statSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openResume, resumeKey } from "../batch-resume.js";
+import { callBudget, openResume, resumeKey } from "../batch-resume.js";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "fan-resume-"));
@@ -79,4 +79,38 @@ test("invalid names cannot escape the agent directory and damaged rows are misse
     assert.equal(store.load("a"), undefined);
     assert.equal(store.load("b").answer, "unaffected");
   } finally { store.close(); }
+});
+
+test("read-only preview never initializes or changes a checkpoint", t => {
+  const { root, project, db, dir } = fixture(t);
+  const empty = openResume(root, project, "preview", true);
+  assert.equal(empty.load("a"), undefined);
+  empty.close();
+  assert.equal(statSync(dir, { throwIfNoEntry: false }), undefined);
+  const store = openResume(root, project, "preview");
+  store.save("a", "special", false);
+  store.close();
+  const before = readFileSync(db);
+  const view = openResume(root, project, "preview", true);
+  try {
+    assert.equal(view.load("a").answer, "special");
+    assert.throws(() => view.forget("a"));
+    assert.throws(() => view.clear());
+  } finally { view.close(); }
+  assert.deepEqual(readFileSync(db), before);
+});
+
+test("concurrent attempts cannot consume a later assignment's reserved first call", () => {
+  assert.throws(() => callBudget(1, [2,3]));
+  const budget = callBudget(4, [1,2,4]);
+  assert.equal(budget.spare, 1);
+  budget.take(2);
+  budget.take(1);
+  budget.take(1);
+  assert.equal(budget.spare, 0);
+  assert.throws(() => budget.take(2), /max-calls/);
+  budget.take(4);
+  assert.equal(budget.used, 4);
+  assert.throws(() => budget.take(4), /max-calls/);
+  assert.throws(() => callBudget(0, []).take(1), /max-calls/);
 });

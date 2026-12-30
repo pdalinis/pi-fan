@@ -42,3 +42,18 @@ test("only own fields satisfy a schema", () => {
   assert.throws(() => schema.validate({}), /missing/);
   schema.validate(JSON.parse('{"__proto__":null,"constructor":"x"}'));
 });
+
+test("nested bounds count Unicode code points and array members with inclusive numeric limits", () => {
+  const schema=compile({type:"object", properties:{
+    label:{type:["string","null"],minLength:1,maxLength:2},
+    list:{type:"array", minItems:1,maxItems:2, items:{type:"integer",minimum:-1,maximum:2}}
+  }});
+  schema.validate({label:"雪😀",list:[-1,2]});
+  schema.validate({label:null,list:[0]});
+  for (const obj of [{label:""},{label:"abc"},{list:[]},{list:[1,1,1]},{list:[-2]},{list:[3]}])
+    assert.throws(()=>schema.validate(obj),/schema mismatch/);
+  for (const rule of [{type:"integer",minimum:2,maximum:1},{type:"integer",minimum:"1"},
+    {type:"string",minLength:-1},{type:"string",minLength:2,maxLength:1},
+    {type:"array",minItems:1.5,items:{type:"string"}},{type:"boolean",maxLength:3}])
+    assert.throws(()=>compile({type:"object",properties:{x:rule}}), /Invalid batch schema/);
+});

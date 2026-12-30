@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0]
+
+- Attached-file batches support optional review of all, selected or sampled rows. Suggestions preserve the worker answer unless you explicitly add `--accept-corrections`.
+- Added reusable `--profile` defaults, per-run worker and reviewer choices, and local duplicate and consistency checks.
+- Preview attached-file batches with `--dry-run` and cap worker requests with `--max-calls N`. A zero limit allows fully cached exports.
+- Structured batches can save JSONL or CSV with `--output`. Existing files require `--overwrite`.
+- Added numeric, string and array bounds to schemas. Optional `--verify` rules check source text, values, comparisons and integer sums before retries or checkpoint reuse.
+
 ## [0.9.0]
 
 - Added opt-in `--resume name` for attached-file batches, `--refresh` for individual assignments and `/fan-clear name` to remove saved answers for the current project.

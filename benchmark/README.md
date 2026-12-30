@@ -1,5 +1,11 @@
 # Research beyond codebases
 
+[Structured batch review](../docs/benchmarks/batch-review.md) compares two worker models, selective and full review, and the effects of accepting suggestions. Run `python3 -B benchmark/analyze_review_batches.py` for offline scoring.
+
+[Batch previews and call limits](../docs/benchmarks/batch-limits.md) compares preview counts to live work, including edits, refreshes and cached exports.
+
+[Verification and export](../docs/benchmarks/verification-export.md) covers local checks, selective retries, CSV and JSONL. Run `python3 -B benchmark/analyze_verification.py` to replay the archived answers offline.
+
 [Batch resume measurements](../docs/benchmarks/batch-resume.md) cover file edits, interruptions and changing models. Run `python3 -B benchmark/analyze_resume.py` to verify the archived results offline.
 
 [Adaptive review](../docs/benchmarks/adaptive-review.md) compares routing, selective second passes and format reminders on public source files, manifests and documentation. Run `python3 -B benchmark/analyze_adaptive.py` for offline scoring.

@@ -7,7 +7,7 @@ from adaptive.inputs import groups, materialize
 from adaptive.policies import choose, direct, suspicious
 from routing.live import MODELS, NANO, SONNET, measure
 
-REMINDER = r'              if (batch.filesOnly && batch.schema) input += "\n\nReturn only one JSON object matching the requested schema.";'
+REMINDER = r'            if (batch.filesOnly && batch.schema) input += "\n\nReturn only one JSON object matching the requested schema.";'
 
 
 def original_prompt(src):

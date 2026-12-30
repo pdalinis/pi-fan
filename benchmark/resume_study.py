@@ -45,14 +45,14 @@ def write_inputs(work, versions):
     return inputs
 
 
-def call(root, model, env, command, stop=0, serial=False):
+def call(root, model, env, command, stop=0, serial=False, export=False, transform=None):
     src = Path("index.js").read_text()
     if stop:
         marker = "checkpoint.save(key, answer, Boolean(worker.fromModel));"
         assert src.count(marker) == 1
         src = src.replace(marker, marker + f"\n if (++committed === {stop}) process.exit(73);")
         src = "let committed = 0;\n" + src
-    (root / "index.js").write_text(src)
+    (root / "index.js").write_text(transform(src) if transform else src)
     args = [
         "pi",
         "--offline",
@@ -63,7 +63,7 @@ def call(root, model, env, command, stop=0, serial=False):
         "-e",
         str(root / "index.js"),
         "--tools",
-        "read",
+        "read,write" if export else "read",
         "--model",
         model,
     ]
@@ -113,7 +113,7 @@ def trial(model, n, interruptions=True, serial=False, contracts=False):
         env = dict(
             PATH=os.environ["PATH"], HOME=tmp, PI_CODING_AGENT_DIR=str(profile), PI_OFFLINE="1", **credentials
         )
-        for f in ("patches.js", "batch-schema.js", "batch-resume.js"):
+        for f in ("patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js"):
             shutil.copy(f, root)
         (root / "package.json").write_text('{"type":"module"}')
         (work / "schema.json").write_text(json.dumps(SCHEMA))

@@ -81,6 +81,8 @@ def trial(question, *, share=False, planner_only=False, sharing_mode=None, fixtu
         shutil.copy("patches.js", root)
         shutil.copy("batch-schema.js", root)
         shutil.copy("batch-resume.js", root)
+        shutil.copy("batch-output.js", root)
+        shutil.copy("batch-review.js", root)
         (root / "package.json").write_text('{"type":"module"}')
         source = Path("index.js").read_text()
         if fixed_plan:

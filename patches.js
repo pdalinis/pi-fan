@@ -4,6 +4,8 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+export { target as projectPath };
+
 function target(root, name) {
   if (typeof name !== "string" || isAbsolute(name) || /[\\\x00-\x1f\x7f]/.test(name) ||
       name.split("/").some(part => !part || part === "." || part === ".." || part.toLowerCase() === ".git")) {

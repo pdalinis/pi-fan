@@ -1,5 +1,6 @@
 """Exercise the shipped package through Pi's install and RPC entry points."""
 
+import csv as csv_module
 import json
 import os
 from pathlib import Path
@@ -32,14 +33,35 @@ class FixtureProvider(BaseHTTPRequestHandler):
         prompt = str(messages)
         finish_reason = "stop"
         # Exercise actual Pi read-tool results before allowing a replacement.
-        if "Follow this output schema exactly" in messages[0]["content"]:
+        if "Audit a structured extraction" in messages[0]["content"]:
+            assert not tools
+            request,_ = json.JSONDecoder().raw_decode(user_text)
+            assert request["proposed"] == {"score":7}
+            assert request["sources"] == [{"file":"shared file.md","text":"shared evidence"}]
+            assert "cross.json" not in prompt and "limits.json" not in prompt
+            if "Fix value" in user_text:
+                assert body["model"] == "writer"
+                answer = '{"decision":"correct","data":{"score":6}}'
+            elif "invalid change" in user_text:
+                answer = '{"decision":"correct","data":{"score":99}}'
+            elif "flag value" in user_text:
+                answer = '{"decision":"flag","reason":"ambiguous source"}'
+            else:
+                answer = '{"decision":"confirm"}'
+        elif "Follow this output schema exactly" in messages[0]["content"]:
             assert not tools and '"score":{"type":"integer"}' in messages[0]["content"]
             suffix = "Return only one JSON object matching the requested schema."
             assert user_text.endswith(suffix) and user_text.count(suffix) == 1
             assert "private answer" not in user_text
             again = user_text.startswith("Return a fresh JSON object.")
             assert "shared evidence" in user_text
-            if "Good output" in user_text:
+            if "Late export" in user_text:
+                (self.server.work / "late.jsonl").write_text("someone else's file")
+                answer = '{"score":7}'
+            elif "Outside range" in user_text and not again:
+                assert "maximum" not in user_text
+                answer = '{"score":99}'
+            elif "Good output" in user_text:
                 assert not again and body["model"] == "worker"
                 answer = '{"score":7}'
             elif again:
@@ -463,7 +485,7 @@ class PackageTest(unittest.TestCase):
             with tarfile.open(archive) as package:
                 self.assertEqual(set(package.getnames()), {
                     "package/" + name for name in
-                    ("index.js", "patches.js", "batch-schema.js", "batch-resume.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
+                    ("index.js", "patches.js", "batch-schema.js", "batch-resume.js", "batch-output.js", "batch-review.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
                 })
                 (work / "package").mkdir()
                 for member in package.getmembers():
@@ -474,6 +496,7 @@ class PackageTest(unittest.TestCase):
                            check=True, capture_output=True, timeout=30)
 
             with ThreadingHTTPServer(("127.0.0.1", 0), FixtureProvider) as server:
+                server.work = work
                 server.proposal_counts = {"primary": 0, "secondary": 0}
                 server.lock = threading.Lock()
                 server.active = server.peak = 0
@@ -532,6 +555,10 @@ class PackageTest(unittest.TestCase):
                 if no_read:
                     rpc("get_commands")
                     before = rpc("get_messages")["messages"]
+                    rpc("prompt", message="/fan --batch --output forbidden.csv --task A --task B")
+                    self.assertFalse((work/"forbidden.csv").exists())
+                    rpc("prompt", message="/fan --batch --verify limits.json --task A --task B")
+                    self.assertEqual(rpc("get_messages")["messages"], before)
                     rpc("prompt", message='/fan --batch --resume csv --format json --files-only --file "shared file.md" --each "new files/*.csv" Extract value restricted')
                     self.assertEqual(rpc("get_messages")["messages"], before)
                     rpc("prompt", message="/fan --batch --schema private.txt --task A --task B")
@@ -690,6 +717,51 @@ class PackageTest(unittest.TestCase):
                         self.assertIn(f"{len(reused)} reused", details["summary"])
                     return result
 
+                def preview(command, actions, blocked=False):
+                    result = check_saved(command,0,[])
+                    self.assertTrue(result["details"]["preview"])
+                    plan = json.loads(result["content"])
+                    self.assertEqual(plan["blocked"],blocked)
+                    self.assertEqual([r["action"] for r in plan["rows"]],actions)
+                    self.assertNotIn("shared evidence",result["content"])
+                    self.assertNotIn("private answer",result["content"])
+                    return plan
+
+                guarded = prefix+'--resume guarded --retry-model fixture/writer --output guarded.jsonl --overwrite '
+                jobs = '--task Bad JSON --task Good output'
+                dest = work/"guarded.jsonl"
+                plan = preview(guarded+'--dry-run '+jobs,["run","run"])
+                self.assertEqual(plan["initialCalls"],2)
+                self.assertEqual(plan["retryModel"],"fixture/writer")
+                preview(guarded+'--max-calls 1 '+jobs,["run","run"],True)
+                preview(guarded+'--max-calls 3 --task --file missing.txt Bad JSON --task Good output',
+                        ["error","run"],True)
+                self.assertFalse(store.exists())
+                self.assertFalse(dest.exists())
+                limited = check_saved(guarded+'--max-calls 2 '+jobs,2,[])
+                self.assertIn("max-calls",json.loads(limited["content"])[0]["error"])
+                self.assertEqual(limited["details"]["budget"],dict(used=2,limit=2,initialCalls=2))
+                self.assertEqual(json.loads(limited["content"])[1]["data"],{"score":7})
+                old_bytes = dest.read_bytes(),store.read_bytes()
+                preview(guarded+'--max-calls 0 '+jobs,["run","reuse"],True)
+                self.assertEqual(old_bytes,(dest.read_bytes(),store.read_bytes()))
+                fixed = check_saved(guarded+'--max-calls 2 '+jobs,2,[1])
+                self.assertEqual(fixed["details"]["budget"]["initialCalls"],1)
+                original = dest.read_bytes(),store.read_bytes()
+                plan = preview(guarded+'--dry-run --refresh 2 --max-calls 0 '+jobs,["reuse","refresh"],True)
+                self.assertEqual(plan["rows"][0]["model"],"fixture/writer")
+                self.assertEqual(original,(dest.read_bytes(),store.read_bytes()))
+                warm = check_saved(guarded+'--max-calls 0 '+jobs,0,[0,1])
+                self.assertEqual(fixed["content"],warm["content"])
+                duplicates = prefix+'--resume dup --max-calls 2 --task Good output --task Good output'
+                check_saved(duplicates,2,[])
+                preview(duplicates.replace("--max-calls 2","--dry-run --refresh 1"),["refresh","reuse"])
+                check_saved(duplicates.replace("--max-calls 2","--max-calls 1 --refresh 1"),1,[1])
+                multi = prefix+'--max-calls 4 --retry-model fixture/writer --task Bad JSON --task Bad type --task Good output'
+                limited = check_saved(multi,4,[])
+                self.assertEqual(sum(bool(r["error"]) for r in json.loads(limited["content"])),1)
+                self.assertEqual(json.loads(limited["content"])[2]["data"],{"score":7})
+
                 recovery = prefix+'--resume saved --retry-model fixture/writer --task Good output --task Bad JSON'
                 cold = check_saved(recovery,3,[])
                 self.assertTrue(store.exists())
@@ -750,6 +822,86 @@ class PackageTest(unittest.TestCase):
                 check_saved(each,1,[0])
                 (folder / "b.csv").unlink()
                 self.assertEqual(check_saved(each,0,[0])["content"],csv["content"])
+                limits = work/"limits.json"
+                limits.write_text('{"fields":{"score":{"maximum":8}}}')
+                verify = prefix+'--resume checked --verify limits.json --retry-model fixture/writer '
+                assignments = ' --task Good output --task Outside range'
+                exported = check_saved(verify+'--output "checked data.jsonl"'+assignments,3,[])
+                self.assertEqual(exported["details"]["output"],"checked data.jsonl")
+                self.assertIn("verification failed",exported["details"]["workers"][1]["retry"]["error"])
+                self.assertEqual(exported["details"]["workers"][1]["model"],"fixture/writer")
+                items = json.loads(exported["content"])
+                self.assertEqual([r["data"]["score"] for r in items],[7,2])
+                self.assertEqual([json.loads(line) for line in (work/"checked data.jsonl").read_text().splitlines()],items)
+                check_saved(verify+'--output scores.csv'+assignments,0,[0,1])
+                with (work/"scores.csv").open(newline="") as f:
+                    self.assertEqual([r["data.score"] for r in csv_module.DictReader(f)],["7","2"])
+                limits.write_text('{"fields":{"score":{"maximum":100}}}')
+                check_saved(verify+'--overwrite --output scores.csv'+assignments,2,[])
+                limits.write_text('{"fields":{"score":{"maximum":8}}}')
+                failed = check_saved(prefix+'--verify limits.json --output failed.jsonl'+assignments,2,[])
+                self.assertTrue(failed["details"]["warning"])
+                error = json.loads((work/"failed.jsonl").read_text().splitlines()[1])
+                self.assertIsNone(error["data"])
+                self.assertIn("verification failed",error["error"])
+                late = check_saved(prefix+'--output late.jsonl --task Late export --task Good output',2,[])
+                self.assertEqual((work/"late.jsonl").read_text(),"someone else's file")
+                self.assertTrue(late["details"]["warning"])
+                self.assertIn("exists",late["details"]["outputError"])
+                self.assertEqual(json.loads(late["content"])[0]["data"],{"score":7})
+                (work/"cross.json").write_text(json.dumps({"unique":["score"]}))
+                profile = work/"job.json"
+                profile.write_text(json.dumps({"schema":"score schema.json","verify":"cross.json",
+                     "workerModel":"fixture/worker","review":"uncertain","reviewModel":"fixture/writer",
+                     "reviewLimit":1,"maxCalls":3,"instructions":"Good output"}))
+                common = '/fan --batch --files-only --file "shared file.md" --profile job.json --accept-corrections --resume cross '
+                jobs = '--task Fix value --task Check value'
+                # Two duplicate scores both qualify, but the limit only allows the first correction.
+                audited = check_saved(common+'--output reviewed.csv '+jobs,3,[])
+                data = json.loads(audited["content"])
+                self.assertEqual([r["data"]["score"] for r in data],[6,7])
+                self.assertEqual(data[0]["review"]["original"],{"score":7})
+                self.assertEqual(data[0]["review"]["reasons"][0],"conflict")
+                self.assertEqual(data[1]["review"]["status"],"skipped")
+                self.assertTrue(audited["details"]["warning"])
+                self.assertNotIn("conflicts",data[0])
+                with (work/"reviewed.csv").open(newline="") as f:
+                    exported = list(csv_module.DictReader(f))
+                self.assertEqual(json.loads(exported[0]["review"]),data[0]["review"])
+                plan = preview(common+'--max-calls 0 '+jobs,["reuse","reuse"],True)
+                self.assertEqual(plan["review"]["reused"],1)
+                final = check_saved(common+'--max-calls 1 '+jobs,1,[0,1])
+                self.assertEqual(final["details"]["review"]["confirmed"],1)
+                self.assertEqual(final["details"]["review"]["reused"],1)
+                self.assertFalse(final["details"]["warning"])
+                hit = check_saved(common+'--max-calls 0 --output reviewed.jsonl '+jobs,0,[0,1])
+                self.assertEqual(hit["details"]["review"]["reused"],2)
+                self.assertEqual([r["data"]["score"] for r in json.loads(hit["content"])],[6,7])
+                advisory = check_saved(common.replace("--accept-corrections","")+'--max-calls 0 '+jobs,0,[0,1])
+                first = json.loads(advisory["content"])[0]
+                self.assertEqual(first["data"],{"score":7})
+                self.assertEqual(first["review"]["status"],"suggested")
+                self.assertEqual(first["review"]["suggested"],{"score":6})
+                self.assertEqual(advisory["details"]["conflicts"],2)
+                self.assertEqual(advisory["details"]["review"]["suggested"],1)
+                self.assertTrue(advisory["details"]["warning"])
+                # A refresh removes that task's old review even if the proposal is identical.
+                again = check_saved(common+'--refresh 1 '+jobs,2,[1])
+                self.assertEqual(again["details"]["review"]["reused"],1)
+                raw = check_saved(prefix+'--verify cross.json --resume cross --task Fix value\n\nGood output --task Check value\n\nGood output',0,[0,1])
+                self.assertEqual(raw["details"]["conflicts"],2)
+                self.assertTrue(raw["details"]["warning"])
+                self.assertEqual(json.loads(raw["content"])[0]["conflicts"][0]["tasks"],[1,2])
+                no_spare = check_saved(common+'--max-calls 2 '+'--task First fresh --task Second fresh',2,[])
+                self.assertEqual(no_spare["details"]["review"]["skipped"],2)
+                other = prefix+'--review all --review-model fixture/writer --verify limits.json '
+                invalid = check_saved(other+'--task Good output invalid change --task Good output flag value',4,[])
+                self.assertEqual(invalid["details"]["review"]["failed"],1)
+                self.assertEqual(invalid["details"]["review"]["flagged"],1)
+                self.assertEqual([r["data"] for r in json.loads(invalid["content"])],[{"score":7},{"score":7}])
+                sampled = check_saved(prefix+'--review sample:25 --task Good output --task Good output',3,[])
+                self.assertEqual(sampled["details"]["review"]["calls"],1)
+                (work/"unsafe-profile.json").write_text('{"overwrite":true}')
                 long_task = "Long " + "x"*100
                 rpc("prompt", message=f"/fan --batch --task {long_task} --task Gamma")
                 response = rpc("get_messages")["messages"][-1]
@@ -766,6 +918,35 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan-parallel 2")
                 rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
                 for invalid in ("--batch --resume job --each *.txt Read",
+                                '--batch --dry-run --task A --task B',
+                                '--batch --max-calls 0 --task A --task B',
+                                '--batch --files-only --each *.txt --max-calls=0 Read',
+                                '--batch --files-only --each *.txt --dry-run=true Read',
+                                '--batch --files-only --dry-run --dry-run --each *.txt Read',
+                                '--batch --files-only --max-calls -1 --each *.txt Read',
+                                '--batch --files-only --max-calls 1.2 --each *.txt Read',
+                                '--batch --files-only --max-calls 0 --max-calls 1 --each *.txt Read',
+                                '--batch --files-only --each *.txt Read --dry-run',
+                                '--batch --files-only --each *.txt Read --max-calls 0',
+                                '--batch --files-only --review invalid --file private.txt --task A --task B',
+                                '--batch --review all --task A --task B',
+                                '--batch --files-only --accept-corrections --file private.txt --task A --task B',
+                                '--batch --files-only --review-limit 1 --file private.txt --task A --task B',
+                                '--batch --files-only --review sample:0 --file private.txt --task A --task B',
+                                '--batch --files-only --review all --review-limit -1 --file private.txt --task A --task B',
+                                '--batch --files-only --profile unsafe-profile.json --file private.txt --task A --task B',
+                                '--batch --files-only --profile job.json --file job.json --task A --task B',
+                                '--batch --output scores.csv --task A --task B',
+                                '--batch --output ../out.csv --task A --task B',
+                                '--batch --overwrite --task A --task B',
+                                '--batch --verify limits.json --task --file limits.json A --task B',
+                                '--batch --verify limits.json --file limits.json --task A --task B',
+                                '--batch --verify absent.json --task A --task B',
+                                '--batch --verify private.txt --task A --task B',
+                                '--batch --output a.csv --output b.csv --task A --task B',
+                                '--batch --output a.md --task A --task B',
+                                '--batch --overwrite --output scores.csv --file scores.csv --task A --task B',
+                                '--batch --output "new files/out.csv" --each "new files/*.csv" Read',
                                 '--batch --files-only --refresh 1 --each "new files/*.csv" Read',
                                 '--batch --files-only --resume x --refresh absent --each "new files/*.csv" Read',
                                 '--batch --files-only --resume x --refresh 3 --file private.txt --task A --task B',

@@ -28,7 +28,7 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.9.0
+pi install git:github.com/pdalinis/pi-fan@v0.10.0
 ```
 
 For a pinned GitHub installation, run the install command above to change versions. For an unpinned npm installation, run `pi update npm:@pdalinis/pi-fan`. Run `/reload` in an existing session.
@@ -37,17 +37,17 @@ To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.9.0
+## What's new in v0.10.0
 
-[Resume a batch](#resume-or-update-a-batch) after an interruption or rerun it after editing files. Add `--resume` and a name to a `--files-only` batch, then repeat the command to reuse matching answers.
+Preview an attached-file batch before sending documents to a model. Remove `--dry-run` to process up to ten model calls and export the results.
 
 ```text
-/fan --batch --files-only --resume invoices --each "invoices/*.txt" --format json Extract vendor and amount.
+/fan --batch --files-only --resume invoices --each "invoices/*.txt" --dry-run --max-calls 10 --output invoices.jsonl Extract vendor and amount.
 ```
 
-Use `--refresh "invoices/april.txt"` before the instructions to redo one file. Run `/fan-clear invoices` to remove this project's saved versions. Checkpoints store answers unencrypted under your Pi profile. Persistence is off by default.
+[Request a second opinion](#request-a-second-opinion) on selected rows, a sample or every successful answer. Review is opt-in. Suggestions preserve the original data unless you add `--accept-corrections`. You can also [check for conflicting records](#find-conflicting-records) and [reuse a profile](#reuse-a-batch-profile).
 
-[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.9.0) · [Resume benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.9.0/docs/benchmarks/batch-resume.md)
+[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.10.0) · [Review benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.10.0/docs/benchmarks/batch-review.md) · [Call limits](https://github.com/pdalinis/pi-fan/blob/v0.10.0/docs/benchmarks/batch-limits.md) · [Verification and export](https://github.com/pdalinis/pi-fan/blob/v0.10.0/docs/benchmarks/verification-export.md)
 
 ## Choosing models
 
@@ -152,6 +152,24 @@ Each successful answer is saved immediately. Pi-fan checks current file access a
 
 Only attached-file batches support resume. Workers with lookup tools or a shared board can see changes outside these inputs.
 
+#### Preview a batch and limit model calls
+
+Check which files would go to workers before running an attached-file batch.
+
+```text
+/fan --batch --files-only --resume receipts --each "receipts/*.txt" --format json --dry-run Extract vendor and receipt_id as strings.
+/fan --batch --files-only --resume receipts --each "receipts/*.txt" --format json --max-calls 10 Extract vendor and receipt_id as strings.
+/fan --batch --files-only --resume receipts --each "receipts/*.txt" --output receipts.csv --max-calls 0 Extract vendor and receipt_id as strings.
+```
+
+The first command returns a JSON plan with one action per assignment. `run` needs a model, `reuse` has a matching saved answer, `refresh` requests a replacement and `error` identifies an input problem. The plan shows filenames, model IDs and the number of initial calls. It omits attachment text and saved answers. Pi-fan makes no model calls, leaves checkpoints untouched and skips writing the export. Normal validation still applies, including output permissions and overwrite checks.
+
+The second command allows ten calls. Pi-fan checks the files and saved answers again at execution time. If an input fails or the initial calls exceed the limit, Pi-fan returns a plan with `blocked: true` before starting any workers. This also preserves any existing export and answers selected for refresh. The third command uses a zero limit to export only when every answer is reusable.
+
+Both flags require `--files-only`. Use a nonnegative whole number for `--max-calls`. Each new assignment gets one reserved call. Retries compete for the remaining calls in execution order. A row that needs a retry when none remain reports an error. The cap counts Pi-fan requests to the model registry, including calls that fail. Provider-internal retries, token usage and charges are outside this limit. Leave both flags off to retain ordinary partial processing.
+
+For automation, check `details.preview` before reading the result array. A preview or blocked command returns a JSON object. A completed capped run includes `details.budget` with `limit`, `initialCalls` and `used`.
+
 #### Validate structured answers and retry individual failures
 
 Save a project-relative schema, such as `schemas/receipt.json`, to check each worker's answer before returning it.
@@ -175,11 +193,100 @@ Save a project-relative schema, such as `schemas/receipt.json`, to check each wo
 
 `--schema` implies `--format json`. Put these options before the shared instructions. Pi-fan checks the worker's object locally. A mismatch gives that assignment null data and an error. The rest of the batch can finish. The schema goes to the worker provider as part of its instructions. It requires the read tool and a separate UTF-8 file of at most 16 KiB, subject to the same path restrictions as attachments. Keep it outside the set matched by `--each`.
 
-The supported JSON Schema subset requires an object root. Every rule needs a `type`. Nested rules accept a type or a list of types, including `null`. Object rules require `properties` and allow `required` and boolean `additionalProperties`. Array rules require `items`. Scalar types are string, boolean, number, integer and null. Use `enum` for literal scalar choices. Rules can nest eight levels below the root. Unsupported keywords, including references and patterns, stop the batch before dispatch. A valid object can still contain wrong facts.
+The supported JSON Schema subset requires an object root. Every rule needs a `type`. Nested rules accept a type or a list of types, including `null`. Object rules require `properties` and allow `required` and boolean `additionalProperties`. Array rules require `items`. Pi-fan also supports inclusive `minimum` and `maximum` for numbers, `minLength` and `maxLength` in Unicode code points for strings, and `minItems` and `maxItems` for arrays. Scalar types are string, boolean, number, integer and null. Use `enum` for literal scalar choices. Rules can nest eight levels below the root. Unsupported keywords, including references and patterns, stop the batch before dispatch. A valid object can still contain wrong facts.
 
 Use `--retry-model same` to give a failed assignment one fresh attempt on the same worker model. For a different model, replace `same` with an available `provider/model` ID. This sends the original assignment, attachments, schema and corrective guidance to that provider. The retry uses the same tool and sharing settings. The previous answer is omitted. Use only providers allowed to see that material.
 
 This option works with `--format json` or `--schema`. It covers empty, truncated and malformed JSON responses and schema mismatches. It shares the single retry allowance with temporary provider errors, which retry the original provider. A missing input file never triggers a model retry. Successful assignments keep their answers. Inspect worker details for retry and model information. Without the option, format failures incur no extra calls.
+
+#### Check facts and export results
+
+For receipts where the ID must appear in the original text and the amount must be nonnegative, save these rules as `schemas/checks.json`.
+
+```json
+{
+  "fields": {
+    "receipt_id": { "source": true },
+    "amount_cents": { "minimum": 0 }
+  }
+}
+```
+
+```text
+/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json --verify schemas/checks.json --resume receipts --retry-model same --output receipts.jsonl Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
+```
+
+`--verify` and `--output` each imply JSON and work independently, with or without a schema. A failed check gives the row null data and an error. Add `--retry-model same` or a provider/model to give that assignment one chance to correct it. Changing the checks changes the checkpoint match. Changing only the output path lets you export the same saved results to CSV with no additional calls.
+
+Rules are a project-relative UTF-8 JSON file up to 16 KiB. They require the read tool. Keep the file separate from attachments. Pi-fan runs the checks locally. A retry can disclose the failed check, including field names and bounds. Use `--files-only` to disable worker lookups.
+
+- All referenced fields must be present at the top level and non-null, even if the schema permits null. Omit checks on fields where missing information is acceptable.
+- In `fields`, use inclusive numeric `minimum` and `maximum`, a scalar `enum`, or `"nonempty": true` to reject blank text and empty arrays or objects. Zero and false count as values.
+- `"source": true` requires a nonblank, case-sensitive substring of the current file with `--each`, or of an attachment with `--task`. A superseded ID can still match. Review the selected facts.
+- For a schema with separate amounts, add `"sums": [{"fields":["net","tax"],"total":"gross"}]` to check exact safe integer sums, such as cents. Use `"compare": [{"left":"tax","op":"<=","right":"net"}]` for numeric comparisons with `<`, `<=`, `>` or `>=`. Strict `==` and `!=` also accept strings and booleans.
+
+Export requires Pi's active write tool. The extension saves one file after processing and keeps the results in the session even if saving fails. Choose a project-relative path in an existing directory outside the input pattern. Symlinks and input files are rejected. Use `--overwrite` to replace an existing output. An export can contain sensitive text and persists independently of checkpoints.
+
+- `.jsonl` preserves each complete result, including failures, on its own line.
+- `.csv` includes `task`, `file`, `inputs`, `error` and one `data.<field>` column per field. Inputs and nested values use JSON. Missing, null and empty values can look alike. Formula-like strings get a leading apostrophe. Import ID columns as text to retain leading zeros.
+
+#### Request a second opinion
+
+```text
+/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json --resume receipts --review uncertain --review-limit 5 Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
+```
+
+Review is opt-in and implies JSON. By default the reviewer uses the model that produced the row. Choose another with `--review-model provider/id`. Supplying only the reviewer selects `uncertain`. To change the primary model for this batch, use `--worker-model provider/id`. These options require `--files-only`.
+
+| Mode | Which successful rows receive a second look |
+| --- | --- |
+| `--review uncertain` | Rows in conflict first, then rows with more distinct signals. Signals include nulls, blank text, empty collections and text or numbers missing verbatim from the source. |
+| `--review all` | Every successful row, subject to the limits. |
+| `--review sample:10` | A random 10% of successful rows, rounded up. Choose 1–100. A checkpoint name makes the sample repeatable for the same set of filenames or task numbers. |
+
+The reviewer receives the assignment, its attachments, schema if present and proposed object. It has no lookup tools. Consider which provider may see sensitive documents. A calculated number can trigger review even when correct. A plausible but outdated identifier can escape selection.
+
+**Review suggests changes by default.** Look for `review.status` on selected rows. A `suggested` row keeps `data` intact and puts the alternative in `review.suggested`. Other outcomes include `confirmed`, `flagged`, `failed` and `skipped`. Check the reason on unresolved rows. To apply all valid suggestions, explicitly add `--accept-corrections`. A `corrected` row keeps the previous answer in `review.original`. Replacements must preserve top-level keys and pass the same per-row checks. A reviewer can still change a correct answer to a wrong one.
+
+- `--review-limit N` caps new review requests. The overall `--max-calls` budget covers initial requests, retries and reviews, in that order. Reviews use the remaining allowance. A zero overall cap blocks an export that needs new reviews within the review limit.
+- `--resume` saves review decisions separately from worker answers. Repeating the command with `--accept-corrections --max-calls 0` can apply cached suggestions without new calls. Changing reviewers preserves the primary answers. `--refresh` clears the selected answer and its reviews. Failed reviews can be tried again.
+- `--dry-run` shows the reviewer and an upper bound on new reviews. Actual selection depends on the completed answers. For fully cached primary results the plan also shows selected and reusable review counts.
+
+#### Find conflicting records
+
+Add cross-record checks to a `--verify` file. For example, require distinct invoice numbers and one currency per account.
+
+```json
+{
+  "unique": ["invoice_id"],
+  "consistent": [{"by": "account_id", "field": "currency"}]
+}
+```
+
+Each listed field must hold a nonblank string, finite number or boolean. Each field in `unique` is checked separately. Comparisons respect type and case. Only successful rows participate. Every affected row gets `conflicts` with the field names and participating task numbers. Conflicts preserve the data and raise a warning. Pi-fan checks again after applying corrections. The checks run locally, including on cached rows. Reviewers see only their own assignment. CSV exports include JSON columns for `review` and `conflicts` when present.
+
+#### Reuse a batch profile
+
+Save defaults in a trusted project-relative UTF-8 JSON file up to 16 KiB, outside the input set. For example, save this as `receipts-job.json` alongside the schema and checks from the receipt examples.
+
+```json
+{
+  "instructions": "Extract receipt_id, amount_cents and paid. Preserve leading zeros.",
+  "schema": "schemas/receipt.json",
+  "verify": "schemas/checks.json",
+  "retryModel": "same",
+  "review": "uncertain",
+  "reviewLimit": 3,
+  "maxCalls": 20
+}
+```
+
+```text
+/fan --batch --files-only --profile receipts-job.json --each "receipts/*.txt" --resume receipts --dry-run
+/fan --batch --files-only --profile receipts-job.json --each "receipts/*.txt" --resume receipts --review-limit 2 --output receipts.jsonl
+```
+
+You can also specify `workerModel` and `reviewModel`. Inspect profiles before use because they can select providers and supply instructions. Command-line settings and shared instructions override matching defaults. All paths resolve from the project directory. Profiles cannot select attachments, enable writes, name checkpoints or accept corrections.
 
 ### Share findings during a run
 

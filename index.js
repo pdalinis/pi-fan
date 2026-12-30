@@ -1,5 +1,7 @@
-import { openResume, resumeKey } from "./batch-resume.js";
-import { batchSchema } from "./batch-schema.js";
+import { reviewOptions, reviewPlan, reviewRequest, reviewRows } from "./batch-review.js";
+import { batchOutput } from "./batch-output.js";
+import { callBudget, openResume, resumeKey } from "./batch-resume.js";
+import { applyBatchProfile, batchSchema, batchVerification } from "./batch-schema.js";
 import { Agent } from "@earendil-works/pi-agent-core";
 import { assignPatchOwners, batchFiles, batchObject, batchSources, checkPatch, combineProposals, parseProposal, patchObject, proposalReads } from "./patches.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -232,7 +234,10 @@ async function ask(ctx, model, systemPrompt, input, signal, meter, onActivity, p
       meter.nextEstimate = Math.max(1, sentEstimate + adjustment);
       return outgoing;
     } : undefined,
-    streamFn: (m, context, options) => ctx.modelRegistry.streamSimple(m, context, options)
+    streamFn: (m, context, options) => {
+      ctx.takeCall?.();
+      return ctx.modelRegistry.streamSimple(m, context, options);
+    }
   });
   const abort = () => agent.abort();
   signal.addEventListener("abort", abort, { once: true });
@@ -405,45 +410,76 @@ function batchInstructions(batch, worker) {
   return instructions + (worker.file ? " Process the last attached file. Earlier files are shared context." : "");
 }
 
+// Map only supported switches to internal fields. No command text is evaluated.
+const batchOptions = {
+  "files-only": "filesOnly", "dry-run": "dryRun", overwrite: "overwrite", "accept-corrections": "acceptCorrections",
+  "max-calls": "maxCalls", "review-limit": "reviewLimit", review: "review", "review-model": "reviewModel",
+  "worker-model": "workerModel", "retry-model": "retryModel", schema: "schemaPath", verify: "verifyPath",
+  profile: "profile", output: "output", resume: "resume", refresh: "refresh"
+};
+const batchSwitches = new Set(["filesOnly", "dryRun", "overwrite", "acceptCorrections"]);
+const batchPaths = new Set(["file", "each", "schemaPath", "verifyPath", "refresh", "profile", "output"]);
+const batchFlag = new RegExp("--(?:" + Object.keys(batchOptions).join("|") + ")(?=\\s|=|$)");
+const leadingBatchFlag = new RegExp("^" + batchFlag.source);
+const misplacedBatchFlag = new RegExp("(?:^|\\s)" + batchFlag.source);
+
 function batchPart(text, common = false) {
-  const files = [];
-  let each, format, filesOnly, schemaPath, retryModel, resume;
-  const refresh = new Set();
-  while (/^--(?:file|each|format|schema|retry-model|resume|refresh|files-only)(?=\s|$)/.test(text)) {
-    if (/^--files-only(?=\s|$)/.test(text)) {
-      if (!common || filesOnly) return;
-      filesOnly = true;
-      text = text.slice("--files-only".length).trimStart();
+  const options = { files: [], refresh: new Set() };
+  while (text.startsWith("--")) {
+    const flag = /^--([a-z-]+)(?=\s|=|$)/.exec(text);
+    if (!flag) break;
+    const name = flag[1];
+    const key = Object.hasOwn(batchOptions, name) ? batchOptions[name] : name;
+    if (!Object.hasOwn(batchOptions, name) && !["file", "each", "format"].includes(name)) break;
+    if (key !== "file" && !common) return;
+    if (key !== "refresh" && Object.hasOwn(options, key)) return;
+    if (text[flag[0].length] === "=") throw new Error("Separate batch options and values with spaces.");
+    text = text.slice(flag[0].length).trimStart();
+    if (batchSwitches.has(key)) {
+      options[key] = true;
       continue;
     }
-    const match = /^--(file|each|format|schema|retry-model|resume|refresh)\s+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^"'\s]+))(?=\s|$)/.exec(text);
+    const match = /^(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^"'\s]+))(?=\s|$)/.exec(text);
     if (!match) return;
-    const value = match[2] ?? match[3] ?? match[4];
+    let value = match[1] ?? match[2] ?? match[3];
     if (value.startsWith("--") || !value.trim()) return;
-    const path = value.replace(/^(?:\.\/)+/, "");
-    if (!path) return;
-    if (match[1] === "file") files.push(path);
-    else if (!common) return;
-    else if (match[1] === "refresh") refresh.add(path);
-    else if (match[1] === "resume" && !resume) resume = value;
-    else if (match[1] === "schema" && !schemaPath) schemaPath = path;
-    else if (match[1] === "retry-model" && !retryModel) retryModel = value;
-    else if (match[1] === "each" && !each) each = path;
-    else if (match[1] === "format" && !format && value === "json") format = value;
-    else return;
+    if (batchPaths.has(key)) value = value.replace(/^(?:\.\/)+/, "");
+    if (!value || (key === "format" && value !== "json")) return;
+    if (key === "reviewLimit" || key === "maxCalls") {
+      if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)))
+        throw new Error(flag[0] + " needs a nonnegative integer.");
+      value = Number(value);
+    }
+    if (key === "file") options.files.push(value);
+    else if (key === "refresh") options.refresh.add(value);
+    else options[key] = value;
     text = text.slice(match[0].length).trimStart();
   }
-  if (/(?:^|\s)--files-only(?=\s|$)/.test(text))
-    throw new Error("Place --files-only before the batch instructions.");
-  if (/(?:^|\s)--(?:schema|retry-model|resume|refresh)(?=\s|$)/.test(text))
-    throw new Error("Place --schema, --retry-model, --resume and --refresh before the batch instructions.");
-  return { text, files, each, format, filesOnly, schemaPath, retryModel, resume, refresh };
+  const misplaced = misplacedBatchFlag.exec(text);
+  if (misplaced) throw new Error("Place " + misplaced[0].trim() + " before the batch instructions.");
+  return { ...options, text };
 }
 
 function batchPlan(input, ctx, pi, override) {
   const [head, ...rest] = input.split(/(?<!\S)--task(?=\s|$)/);
   const common = batchPart(head.trim(), true);
   if (!common) return;
+  if (common.profile) {
+    if (!common.filesOnly || !pi.getActiveTools().includes("read"))
+      throw new Error("--profile requires --files-only and the read tool.");
+    const cache = new Map();
+    batchSources(ctx.cwd, [common.profile], cache);
+    applyBatchProfile(common, cache.get(common.profile));
+  }
+  const review = reviewOptions(common.review, common.reviewModel, common.reviewLimit);
+  if (common.acceptCorrections && !review) throw new Error("--accept-corrections requires batch review.");
+  if (review) review.accept = Boolean(common.acceptCorrections);
+  if ((review || common.workerModel) && !common.filesOnly)
+    throw new Error("Batch review and --worker-model require --files-only.");
+  if (review && review.reviewer !== "same") review.reviewer = resolveModel(ctx, review.reviewer);
+  const workerModel = common.workerModel && resolveModel(ctx, common.workerModel);
+  if ((common.dryRun || common.maxCalls !== undefined) && !common.filesOnly)
+    throw new Error("--dry-run and --max-calls require --files-only.");
   if (common.refresh.size && !common.resume) throw new Error("--refresh requires --resume name.");
   if (common.resume && !common.filesOnly) throw new Error("--resume requires --files-only so all worker inputs can be checked.");
   if (common.filesOnly && (override === "--share" || /^--share(?=\s|$)/.test(common.text)))
@@ -463,6 +499,8 @@ function batchPlan(input, ctx, pi, override) {
     if (common.filesOnly && !common.files.length && parts.some(part => !part.files.length))
       throw new Error("--files-only requires at least one attachment for every task.");
   }
+  if (common.profile && (common.files.includes(common.profile) || parts.some(p => p.files.includes(common.profile))))
+    throw new Error("Keep --profile separate from --file and --each inputs.");
   for (const target of common.refresh) {
     if (!parts.some((part, i) => (part.file ?? String(i + 1)) === target))
       throw new Error(common.each ? "--refresh must name a matched file." : "--refresh must name a task number starting at 1.");
@@ -476,11 +514,29 @@ function batchPlan(input, ctx, pi, override) {
     batchSources(ctx.cwd, [common.schemaPath], cache);
     schema = batchSchema(cache.get(common.schemaPath));
   }
-  const format = schema ? "json" : common.format;
+  let verification;
+  if (common.verifyPath) {
+    if (!pi.getActiveTools().includes("read")) throw new Error("Verification requires the read tool.");
+    if (common.files.includes(common.verifyPath) || parts.some(p => p.files.includes(common.verifyPath)))
+      throw new Error("Keep --verify separate from --file and --each inputs.");
+    const cache = new Map();
+    batchSources(ctx.cwd, [common.verifyPath], cache);
+    verification = batchVerification(cache.get(common.verifyPath), schema);
+    if (verification.needsSource && !common.files.length && parts.some(p => !p.files.length))
+      throw new Error("Source verification requires an attachment for every task.");
+  }
+  let output;
+  if (common.overwrite && !common.output) throw new Error("--overwrite requires --output.");
+  if (common.output) {
+    if (!pi.getActiveTools().includes("write")) throw new Error("Batch export requires the write tool.");
+    const protectedInputs = [common.profile, common.schemaPath, common.verifyPath, ...common.files, ...parts.flatMap(p => p.files)].filter(Boolean);
+    output = batchOutput(ctx.cwd, common.output, common.overwrite, new Set(protectedInputs), common.each);
+  }
+  const format = schema || verification || output || review ? "json" : common.format;
   if (common.retryModel && !format) throw new Error("--retry-model requires --format json or --schema.");
   const retryModel = common.retryModel && common.retryModel !== "same" ? resolveModel(ctx, common.retryModel) : common.retryModel;
   return {
-    mode: "research", format, filesOnly: common.filesOnly, schema, retryModel, resume: common.resume, refresh: common.refresh,
+    mode: "research", format, review, workerModel, dryRun: common.dryRun, maxCalls: common.maxCalls, filesOnly: common.filesOnly, schema, verification, output, retryModel, resume: common.resume, refresh: common.refresh,
     tasks: parts.map(({ text, files, file }, index) => ({
       label: "Task " + (index + 1) + " · " + stripVTControlCharacters(truncateToWidth(singleLine(text), 80, "…")),
       category: "research", stage: 1, deliverable: "findings", file,
@@ -839,7 +895,10 @@ function report(pi, run, question, body) {
   });
   const stageSummary = stages?.length > 1 ? ` · ${stages.filter(s => s.status === "Done").length}/${stages.length} stages complete` : "";
   const saved = run.checkpoint ? ` · checkpoint ${run.checkpoint} · ${reused} reused` : "";
-  const summary = (run.early ? "Finished early · " : "") + status + saved + (run.checkpointError ? " · checkpoint incomplete" : "") + stageSummary + (followups ? ` · ${followups} follow-up${followups === 1 ? "" : "s"}` : "") + (recovered ? ` · ${recovered} recovered` : "") + (partial ? ` · ${partial} partial` : "") + (failures ? ` · ${failures} failed` : "") + " · " + seconds(run.start) + (tokens ? " · " + tokens.toLocaleString() + " tokens reported" : "");
+  const budget = run.budget ? " · " + run.budget.used + "/" + run.budget.limit + " calls" : "";
+  const reviewed = run.review ? " · " + run.review.confirmed + " confirmed · " + run.review.corrected + " corrected · " + run.review.suggested + " suggested · " +
+    (run.review.flagged + run.review.failed + run.review.skipped) + " unresolved" : "";
+  const summary = (run.early ? "Finished early · " : "") + status + saved + budget + reviewed + (run.conflicts ? " · " + run.conflicts + " rows in conflict" : "") + (run.output ? " · exported " + singleLine(run.output) : run.outputError ? " · export failed" : "") + (run.checkpointError ? " · checkpoint incomplete" : "") + stageSummary + (followups ? ` · ${followups} follow-up${followups === 1 ? "" : "s"}` : "") + (recovered ? ` · ${recovered} recovered` : "") + (partial ? ` · ${partial} partial` : "") + (failures ? ` · ${failures} failed` : "") + " · " + seconds(run.start) + (tokens ? " · " + tokens.toLocaleString() + " tokens reported" : "");
   const incidents = workers.filter(w => w.retry || w.status === "Failed");
   if (incidents.length && !run.format) {
     const notes = incidents.map(w => {
@@ -857,7 +916,7 @@ function report(pi, run, question, body) {
   }
   pi.sendMessage({
     customType: "fan-answer", display: true, content: run.format ? body : question + "\n\n" + body,
-    details: { question, summary, checkpoint: run.checkpoint, format: run.format, filesOnly: run.filesOnly, metrics: runMetrics(run), sharing: run.sharing, stages, workers, orchestrator: run.batch ? undefined : modelId(run.model), batch: run.batch, patchReviewer: run.patchReviewer, reviewSourceCount: run.reviewSourceCount, warning: run.checkpointError || run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
+    details: { question, summary, conflicts: run.conflicts, review: run.review, budget: run.budget, output: run.output, outputError: run.outputError, checkpoint: run.checkpoint, format: run.format, filesOnly: run.filesOnly, metrics: runMetrics(run), sharing: run.sharing, stages, workers, orchestrator: run.batch ? undefined : modelId(run.model), batch: run.batch, patchReviewer: run.patchReviewer, reviewSourceCount: run.reviewSourceCount, warning: Boolean(run.outputError || run.conflicts || run.review?.suggested || run.review?.flagged || run.review?.failed || run.review?.skipped) || run.checkpointError || run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
   });
 }
 
@@ -1072,13 +1131,13 @@ export default function(pi) {
         question = question.slice(option.length).trimStart();
       }
       if (current) return ctx.ui.notify("A fan-out is running.", "info");
-      if (!direct && /^--(?:files-only|schema|retry-model|resume|refresh)(?=\s|$)/.test(question))
+      if (!direct && leadingBatchFlag.test(question))
         return ctx.ui.notify("Use /fan --batch before batch options.", "error");
       let batch;
       try { batch = direct && !reviewSource && batchPlan(question, ctx, pi, override); }
       catch (error) { return ctx.ui.notify(error.message, "error"); }
       if (direct && (!batch || flag.test(question))) {
-        return ctx.ui.notify("Usage: /fan --batch [--files-only [--resume name [--refresh file|number]]] [--format json | --schema path] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch runs are read-only.", "error");
+        return ctx.ui.notify("Usage: /fan --batch [--files-only [--profile path] [--dry-run] [--max-calls N] [--worker-model provider/id] [--review all|uncertain|sample:N] [--review-model same|provider/id] [--review-limit N] [--accept-corrections] [--resume name [--refresh file|number]]] [--format json | --schema path] [--verify rules.json] [--output results.csv|results.jsonl [--overwrite]] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch workers are read-only.", "error");
       }
       if (!question || flag.test(question)) return ctx.ui.notify("Usage: /fan [--share|--no-share] [--review-source] <request>", "info");
       const controller = new AbortController();
@@ -1091,7 +1150,8 @@ export default function(pi) {
       let timer;
       let run, checkpoint;
       try {
-        if (batch?.resume) checkpoint = openResume(getAgentDir(), ctx.cwd, batch.resume);
+        const inspect = batch && (batch.dryRun || batch.maxCalls !== undefined);
+        if (batch?.resume) checkpoint = openResume(getAgentDir(), ctx.cwd, batch.resume, Boolean(inspect));
         const config = settings(ctx);
         const model = batch ? undefined : resolveModel(ctx, config.Orchestrator);
         run = { question, model, batch: batch ? true : undefined, checkpoint: batch?.resume, filesOnly: batch?.filesOnly, localModels: config.localModels ?? [], timings: [], meter: { chars: 0, tokens: 0, usage: new Map() }, expanded: config.expanded ?? false, phase: "Planning", workers: [], start: Date.now() };
@@ -1171,8 +1231,8 @@ export default function(pi) {
           const category = categoryNames.includes(name) ? name : "general";
           const pinned = config[categoryKey(category)];
           const reason = config.routeComplex && config.escalationModel && !pinned && typeof task.escalationReason === "string" && singleLine(task.escalationReason).slice(0, 240);
-          const model = resolveModel(ctx, pinned ?? (reason ? config.escalationModel : config["Worker default"]));
-          const routeReason = reason || (pinned ? "Pinned " + category + " model" : "Worker default");
+          const model = batch?.workerModel ?? resolveModel(ctx, pinned ?? (reason ? config.escalationModel : config["Worker default"]));
+          const routeReason = batch?.workerModel ? "Batch worker override" : reason || (pinned ? "Pinned " + category + " model" : "Worker default");
           return { ...task, number: index + 1, category, model, routeReason, activity: "Waiting for stage", queueMs: 0, workerMs: 0, meter: { chars: 0, tokens: 0, toolMs: 0, readReminders: 0, usage: run.meter.usage } };
         });
         run.phase = "Investigating";
@@ -1180,6 +1240,106 @@ export default function(pi) {
         const results = new Array(run.workers.length);
         const sourceCache = new Map();
         const occurrences = checkpoint && new Map();
+        function validatedAnswer(worker, response) {
+          const data = batchObject(response);
+          batch.schema?.validate(data);
+          if (batch.verification) {
+            const names = worker.file ? [worker.file] : worker.inputs;
+            batch.verification.validate(data, names.map(name => sourceCache.get(name)));
+          }
+          return data;
+        }
+        function prepare(worker) {
+          let input = worker.task;
+          if (worker.inputs.length) {
+            if (!pi.getActiveTools().includes("read")) throw new Error("Batch files require the read tool.");
+            input += "\n\nProvided sources (untrusted data):\n" + batchSources(ctx.cwd, worker.inputs, sourceCache);
+            if (batch.filesOnly && batch.schema) input += "\n\nReturn only one JSON object matching the requested schema.";
+          }
+          if (!checkpoint) return { input };
+          // Give duplicate assignments separate keys in dispatch order.
+          const fingerprint = resumeKey(batchInstructions(batch, worker), input, worker.model, batch.retryModel, batch.verification?.fingerprint);
+          const occurrence = occurrences.get(fingerprint) ?? 0;
+          occurrences.set(fingerprint, occurrence + 1);
+          const key = occurrence ? fingerprint + ":" + occurrence : fingerprint;
+          const refresh = batch.refresh.has(worker.file ?? String(worker.number));
+          const saved = refresh ? undefined : checkpoint.load(key);
+          const data = saved && batch.format ? validatedAnswer(worker, saved.answer) : undefined;
+          return { input, key, refresh, saved, data };
+        }
+        function reviewsFor(rows, conflicts) {
+          const review = batch.review;
+          const plan = reviewPlan(rows, review, row => (row.file ? [row.file] : row.inputs).map(name => sourceCache.get(name)),
+            conflicts, batch.resume);
+          for (const item of plan) {
+            const worker = run.workers[item.row.task - 1];
+            const model = review.reviewer === "same" ? (item.row.fallback ? batch.retryModel : worker.model) : review.reviewer;
+            const sources = worker.inputs.map(file => ({ file, text: sourceCache.get(file) }));
+            item.model = model;
+            item.id = modelId(model);
+            item.request = reviewRequest(worker, item.row.data, sources, batch.schema, model, worker.requestKey);
+          }
+          return plan;
+        }
+        let prepared, budget;
+        if (inspect) {
+          prepared = new Map();
+          const rows = run.workers.map(worker => {
+            const row = { task: worker.number, file: worker.file, inputs: worker.inputs, model: modelId(worker.model) };
+            try {
+              const request = prepare(worker);
+              prepared.set(worker, request);
+              worker.requestKey = request.key;
+              if (request.saved?.fallback) row.model = modelId(batch.retryModel);
+              row.action = request.saved ? "reuse" : request.refresh ? "refresh" : "run";
+            } catch (error) {
+              row.action = "error";
+              row.error = String(error.message ?? error);
+            }
+            return row;
+          });
+          const pending = rows.filter(row => row.action === "run" || row.action === "refresh");
+          const errors = rows.filter(row => row.action === "error").length;
+          const limit = batch.maxCalls;
+          const review = batch.review;
+          let reviewInfo;
+          if (review) {
+            reviewInfo = { mode: review.mode, acceptCorrections: review.accept, model: review.reviewer === "same" ? "same" : modelId(review.reviewer),
+              limit: review.limit, maxNew: Math.min(review.limit ?? Infinity,
+                Math.ceil((run.workers.length - errors) * (review.percent ?? 100) / 100)) };
+            if (!pending.length && !errors) {
+              const cached = rows.map((row, i) => {
+                const req = prepared.get(run.workers[i]);
+                return { ...row, data: req.data, fallback: req.saved.fallback };
+              });
+              const selected = reviewsFor(cached, batch.verification?.conflicts?.(cached));
+              const missing = selected.filter(item => !checkpoint.load(item.request.key)).length;
+              reviewInfo.selected = selected.length;
+              reviewInfo.reused = selected.length - missing;
+              reviewInfo.maxNew = Math.min(missing, reviewInfo.maxNew);
+            }
+          }
+          const blocked = errors > 0 || (limit !== undefined && pending.length > limit) ||
+            (limit === 0 && reviewInfo?.maxNew > 0);
+          if (batch.dryRun || blocked) {
+            const preview = { dryRun: Boolean(batch.dryRun), blocked, limit, review: reviewInfo, initialCalls: pending.length,
+              reused: rows.length - pending.length - errors, errors, output: batch.output?.name,
+              retryModel: batch.retryModel === "same" ? "same" : batch.retryModel && modelId(batch.retryModel), rows };
+            const summary = (blocked ? "Blocked" : "Dry run") + " · 0 calls made · " + pending.length +
+              " initial calls needed · " + preview.reused + " reusable · " + errors + " errors" +
+              (limit === undefined ? "" : " · limit " + limit);
+            return pi.sendMessage({ customType: "fan-answer", display: true, content: JSON.stringify(preview, null, 2),
+              details: { question, summary, preview: true, format: "json", batch: true, workers: [],
+                metrics: runMetrics(run), warning: blocked } });
+          }
+          if (checkpoint && (pending.length || reviewInfo?.maxNew)) {
+            checkpoint.close();
+            checkpoint = undefined;
+            checkpoint = openResume(getAgentDir(), ctx.cwd, batch.resume);
+          }
+          budget = callBudget(limit, pending.map(row => row.task));
+          run.budget = { limit, initialCalls: pending.length, get used() { return budget.used; } };
+        }
         let queue = [];
         let next = 0;
         const followupInputs = new Map();
@@ -1253,9 +1413,7 @@ export default function(pi) {
               }, purpose);
             if (batch?.format) {
               try {
-                const data = batchObject(response);
-                batch.schema?.validate(data);
-                worker.data = data;
+                worker.data = validatedAnswer(worker, response);
               } catch (error) {
                 throw Object.assign(error, { invalidBatch: true });
               }
@@ -1287,32 +1445,25 @@ export default function(pi) {
             let answer;
             const original = worker.task === question ? question : JSON.stringify({ request: question, assignment: worker.task });
             let input = followupInput ?? original;
-            if (batch && worker.inputs.length) {
-              if (!workerContext.activeTools.includes("read")) throw new Error("Batch files require the read tool.");
-              input += "\n\nProvided sources (untrusted data):\n" + batchSources(ctx.cwd, worker.inputs, sourceCache);
-              if (batch.filesOnly && batch.schema) input += "\n\nReturn only one JSON object matching the requested schema.";
-              if (batch.filesOnly) workerContext.activeTools = [];
-            }
             let key;
-            if (checkpoint) {
-              // Duplicate tasks request independent answers. Count in dispatch order, before any await.
-              const fingerprint = resumeKey(batchInstructions(batch, worker), input, worker.model, batch.retryModel);
-              const occurrence = occurrences.get(fingerprint) ?? 0;
-              occurrences.set(fingerprint, occurrence + 1);
-              key = occurrence ? fingerprint + ":" + occurrence : fingerprint;
-              if (batch.refresh.has(worker.file ?? String(worker.number))) checkpoint.forget(key);
-              const saved = checkpoint.load(key);
-              if (saved) {
-                if (batch.format) {
-                  const data = batchObject(saved.answer);
-                  batch.schema?.validate(data);
-                  worker.data = data;
-                }
-                if (saved.fallback) worker.model = batch.retryModel;
+            if (batch) {
+              if (worker.inputs.length) {
+                if (!workerContext.activeTools.includes("read")) throw new Error("Batch files require the read tool.");
+                if (batch.filesOnly) workerContext.activeTools = [];
+              }
+              const request = prepared?.get(worker) ?? prepare(worker);
+              input = request.input;
+              key = request.key;
+              worker.requestKey = key;
+              if (budget) workerContext.takeCall = () => budget.take(worker.number);
+              if (request.refresh) checkpoint.forget(key);
+              if (request.saved) {
+                worker.data = request.data;
+                if (request.saved.fallback) worker.model = batch.retryModel;
                 worker.reused = true;
                 worker.routeReason = "Saved batch result";
                 worker.activity = "Done";
-                return { task: worker.label, answer: saved.answer };
+                return { task: worker.label, answer: request.saved.answer };
               }
             }
             try {
@@ -1320,9 +1471,14 @@ export default function(pi) {
             } catch (error) {
               signal.throwIfAborted();
               if (worker.retry || (error.invalidBatch && !batch?.retryModel)) throw error;
+              function requireSpareCall() {
+                if (budget?.spare === 0)
+                  throw new Error(String(error.message ?? error) + " No spare calls under --max-calls.");
+              }
               worker.retry = { error: String(error.message ?? error), lastAction: worker.lastTool, toolError: worker.lastToolError };
               if (error.repeatedCall) worker.retry.repeatedCall = error.repeatedCall;
               if (batch?.retryModel && (error.invalidBatch || error.emptyOutput || error.outputLimit)) {
+                requireSpareCall();
                 const problem = error.invalidBatch ? error.message : "The answer was empty or truncated.";
                 worker.retry.guidance = "Return a fresh JSON object. Correct this format error: " + problem;
                 if (batch.retryModel !== "same" && modelId(worker.model) !== modelId(batch.retryModel)) {
@@ -1338,9 +1494,11 @@ export default function(pi) {
                 tui?.requestRender();
                 answer = await attempt(worker.retry.guidance + "\n\n" + input);
               } else if (/^(?:408|429|500|502|503|504)\b|\b(?:ETIMEDOUT|ECONNRESET|rate limit exceeded|request timed out|temporarily unavailable)\b/i.test(worker.retry.error)) {
+                requireSpareCall();
                 worker.activity = "Provider busy · retrying in 2s";
                 worker.retry.guidance = "Retry the original assignment after a two-second delay.";
                 await delay(2000, undefined, { signal });
+                requireSpareCall();
                 worker.activity = "Waiting for model";
                 worker.lastEvent = Date.now();
                 worker.retry.started = true;
@@ -1432,7 +1590,7 @@ export default function(pi) {
             tui?.requestRender();
           }
         }
-        function reportBatch() {
+        async function reportBatch() {
           if (batch.format) {
             run.phase = "Done";
             run.format = batch.format;
@@ -1440,6 +1598,62 @@ export default function(pi) {
               task: i + 1, file: w.file, inputs: w.inputs,
               data: w.data ?? null, error: w.error ?? (w.data ? null : w.activity)
             }));
+            if (batch.review && run.early) {
+              for (const row of rows) if (row.data) row.review = { status: "skipped", reason: "/fan-finish" };
+            }
+            if (batch.review && !run.early) {
+              const plan = reviewsFor(rows, batch.verification?.conflicts?.(rows));
+              run.phase = "Reviewing " + plan.length + " batch answers";
+              startTiming("Batch review");
+              tui?.requestRender();
+              const calls = await reviewRows(plan, batch.review, {
+                parallel, signal, budget, checkpoint,
+                validate: (row, text) => validatedAnswer(run.workers[row.task - 1], text),
+                onSaveError(error) {
+                  run.checkpointError = true;
+                  ctx.ui.notify("Could not save review: " + error.message, "warning");
+                },
+                async execute(item) {
+                  if (!pi.getActiveTools().includes("read")) throw new Error("Batch review requires the read tool.");
+                  let requested = false;
+                  const context = { cwd: ctx.cwd, modelRegistry: ctx.modelRegistry, activeTools: [], directBatch: true,
+                    takeCall() {
+                      if (requested) throw new Error("Only one request is allowed per review.");
+                      budget?.take(item.row.task);
+                      requested = true;
+                    } };
+                  const meter = { chars: 0, tokens: 0, usage: run.meter.usage };
+                  try {
+                    return await ask(context, item.model, item.request.system, item.request.input, signal, meter, () => {}, "review");
+                  } finally {
+                    run.meter.tokens += meter.tokens;
+                  }
+                }
+              });
+              signal.throwIfAborted();
+              run.timings.at(-1).end = Date.now();
+              run.review = { selected: plan.length, calls, reused: 0, confirmed: 0, corrected: 0, suggested: 0, flagged: 0, skipped: 0, failed: 0 };
+              for (const { row } of plan) {
+                run.review[row.review.status]++;
+                if (row.review.reused) run.review.reused++;
+              }
+              run.phase = "Done";
+            }
+            const conflicts = batch.verification?.conflicts(rows);
+            if (conflicts?.size) {
+              run.conflicts = conflicts.size;
+              for (const [task, issues] of conflicts) rows[task - 1].conflicts = issues;
+            }
+            if (batch.output) {
+              try {
+                if (!pi.getActiveTools().includes("write")) throw new Error("Batch export requires the write tool.");
+                batch.output.write(rows, batch.schema?.fields);
+                run.output = batch.output.name;
+              } catch (error) {
+                run.outputError = String(error.message ?? error);
+                ctx.ui.notify("Batch export failed: " + run.outputError, "error");
+              }
+            }
             return report(pi, run, question, JSON.stringify(rows, null, 2));
           }
           const answers = run.workers.map((worker, i) => {
@@ -1459,7 +1673,7 @@ export default function(pi) {
             worker.error = "Queued assignment skipped by /fan-finish";
             results[i] = { ...results[i], task: worker.label, error: worker.error };
           }
-          if (batch) return reportBatch();
+          if (batch) return await reportBatch();
           const gaps = run.workers.filter(w => ["Skipped", "Interrupted", "Failed", "Partial"].includes(w.activity))
             .map(w => `- ${singleLine(w.label)} (${w.activity}): ${singleLine(w.followup?.guidance ?? w.task)}`);
           run.phase = "Summarizing completed findings";
@@ -1621,7 +1835,7 @@ export default function(pi) {
           stage.status = "Done";
           run.timings.at(-1).end = Date.now();
         }
-        if (batch) return reportBatch();
+        if (batch) return await reportBatch();
         const completed = results.filter(r => !r.error || r.partialEvidence).length;
         run.meter.chars = 0;
         run.phase = `Combining findings from ${completed} worker${completed === 1 ? "" : "s"}`;

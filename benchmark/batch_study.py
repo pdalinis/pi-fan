@@ -215,7 +215,7 @@ def transform(src, prompt):
     start = src.index('const batchPrompt = ')
     end = src.index(';\n', start)
     src = src[:start] + "const batchPrompt = " + json.dumps(prompt) + src[end:]
-    anchor = "        function reportBatch() {"
+    anchor = "        async function reportBatch() {"
     assert src.count(anchor)==1
     return src.replace(anchor, anchor + r'''
           appendFileSync(process.env.TRACE, JSON.stringify({parts:results.map(r=>r?.answer || "")})+"\n");''')
