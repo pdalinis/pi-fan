@@ -78,6 +78,7 @@ def trial(case, share, *, planner_question=None, sharing_mode=None, fixture=None
         (profile / "models.json").write_text(json.dumps({"providers": providers}))
         shutil.copy("patches.js", root)
         shutil.copy("batch-schema.js", root)
+        shutil.copy("batch-resume.js", root)
         (root / "package.json").write_text('{"type":"module"}')
         source = Path("index.js").read_text()
         if fixed:

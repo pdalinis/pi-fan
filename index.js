@@ -1,3 +1,4 @@
+import { openResume, resumeKey } from "./batch-resume.js";
 import { batchSchema } from "./batch-schema.js";
 import { Agent } from "@earendil-works/pi-agent-core";
 import { assignPatchOwners, batchFiles, batchObject, batchSources, checkPatch, combineProposals, parseProposal, patchObject, proposalReads } from "./patches.js";
@@ -406,15 +407,16 @@ function batchInstructions(batch, worker) {
 
 function batchPart(text, common = false) {
   const files = [];
-  let each, format, filesOnly, schemaPath, retryModel;
-  while (/^--(?:file|each|format|schema|retry-model|files-only)(?=\s|$)/.test(text)) {
+  let each, format, filesOnly, schemaPath, retryModel, resume;
+  const refresh = new Set();
+  while (/^--(?:file|each|format|schema|retry-model|resume|refresh|files-only)(?=\s|$)/.test(text)) {
     if (/^--files-only(?=\s|$)/.test(text)) {
       if (!common || filesOnly) return;
       filesOnly = true;
       text = text.slice("--files-only".length).trimStart();
       continue;
     }
-    const match = /^--(file|each|format|schema|retry-model)\s+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^"'\s]+))(?=\s|$)/.exec(text);
+    const match = /^--(file|each|format|schema|retry-model|resume|refresh)\s+(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^"'\s]+))(?=\s|$)/.exec(text);
     if (!match) return;
     const value = match[2] ?? match[3] ?? match[4];
     if (value.startsWith("--") || !value.trim()) return;
@@ -422,6 +424,8 @@ function batchPart(text, common = false) {
     if (!path) return;
     if (match[1] === "file") files.push(path);
     else if (!common) return;
+    else if (match[1] === "refresh") refresh.add(path);
+    else if (match[1] === "resume" && !resume) resume = value;
     else if (match[1] === "schema" && !schemaPath) schemaPath = path;
     else if (match[1] === "retry-model" && !retryModel) retryModel = value;
     else if (match[1] === "each" && !each) each = path;
@@ -431,15 +435,17 @@ function batchPart(text, common = false) {
   }
   if (/(?:^|\s)--files-only(?=\s|$)/.test(text))
     throw new Error("Place --files-only before the batch instructions.");
-  if (/(?:^|\s)--(?:schema|retry-model)(?=\s|$)/.test(text))
-    throw new Error("Place --schema and --retry-model before the batch instructions.");
-  return { text, files, each, format, filesOnly, schemaPath, retryModel };
+  if (/(?:^|\s)--(?:schema|retry-model|resume|refresh)(?=\s|$)/.test(text))
+    throw new Error("Place --schema, --retry-model, --resume and --refresh before the batch instructions.");
+  return { text, files, each, format, filesOnly, schemaPath, retryModel, resume, refresh };
 }
 
 function batchPlan(input, ctx, pi, override) {
   const [head, ...rest] = input.split(/(?<!\S)--task(?=\s|$)/);
   const common = batchPart(head.trim(), true);
   if (!common) return;
+  if (common.refresh.size && !common.resume) throw new Error("--refresh requires --resume name.");
+  if (common.resume && !common.filesOnly) throw new Error("--resume requires --files-only so all worker inputs can be checked.");
   if (common.filesOnly && (override === "--share" || /^--share(?=\s|$)/.test(common.text)))
     throw new Error("--files-only cannot be combined with --share.");
   let parts;
@@ -457,6 +463,10 @@ function batchPlan(input, ctx, pi, override) {
     if (common.filesOnly && !common.files.length && parts.some(part => !part.files.length))
       throw new Error("--files-only requires at least one attachment for every task.");
   }
+  for (const target of common.refresh) {
+    if (!parts.some((part, i) => (part.file ?? String(i + 1)) === target))
+      throw new Error(common.each ? "--refresh must name a matched file." : "--refresh must name a task number starting at 1.");
+  }
   let schema;
   if (common.schemaPath) {
     if (!pi.getActiveTools().includes("read")) throw new Error("Batch schemas require the read tool.");
@@ -470,7 +480,7 @@ function batchPlan(input, ctx, pi, override) {
   if (common.retryModel && !format) throw new Error("--retry-model requires --format json or --schema.");
   const retryModel = common.retryModel && common.retryModel !== "same" ? resolveModel(ctx, common.retryModel) : common.retryModel;
   return {
-    mode: "research", format, filesOnly: common.filesOnly, schema, retryModel,
+    mode: "research", format, filesOnly: common.filesOnly, schema, retryModel, resume: common.resume, refresh: common.refresh,
     tasks: parts.map(({ text, files, file }, index) => ({
       label: "Task " + (index + 1) + " · " + stripVTControlCharacters(truncateToWidth(singleLine(text), 80, "…")),
       category: "research", stage: 1, deliverable: "findings", file,
@@ -656,7 +666,7 @@ function workerCard(worker, width, theme) {
   if (context) lines.push(theme.fg("muted", context));
   if (complete) {
     const tokens = worker.meter.tokens;
-    lines.push(theme.fg("success", "Done") + " · " + (tokens ? tokens.toLocaleString() + " tokens" : "tokens unavailable"));
+    lines.push(theme.fg("success", "Done") + " · " + (worker.reused ? "Reused" : tokens ? tokens.toLocaleString() + " tokens" : "tokens unavailable"));
     return lines.map((line, i) => (i === 0 ? rail : "  ") + truncateToWidth(line, inner, "…"));
   }
   if (worker.activity !== singleLine(worker.task)) {
@@ -808,12 +818,13 @@ function report(pi, run, question, body) {
   const workers = run.workers.map(w => ({
     stage: w.stage,
     label: singleLine(w.label), task: singleLine(w.task), inputs: run.batch && w.inputs?.length ? w.inputs : undefined, category: w.category, fromModel: w.fromModel, routeReason: w.routeReason, model: modelId(w.model),
-    status: w.activity, duration: w.start === undefined ? undefined : seconds(w.start, w.end),
+    status: w.activity, reused: w.reused, duration: w.start === undefined ? undefined : seconds(w.start, w.end),
     queueMs: w.queueMs + (w.queuedAt == null ? 0 : Date.now() - w.queuedAt),
     firstOutputMs: w.meter.firstOutput == null ? null : w.meter.firstOutput - w.start,
     toolMs: w.meter.toolMs, workerMs: w.workerMs, context: contextLine(w.meter),
     readReminders: w.meter.readReminders, action: w.lastTool, error: w.error, reviewGap: w.reviewGap, recovery: w.followup ?? w.retry, correctionCount: w.patchCorrections?.length, retry: w.retry, tokens: w.meter.tokens
   }));
+  const reused = workers.filter(w => w.reused).length;
   const finished = workers.filter(w => w.status === "Done").length;
   const partial = workers.filter(w => w.status === "Partial").length;
   const failures = workers.filter(w => w.status === "Failed").length;
@@ -827,7 +838,8 @@ function report(pi, run, question, body) {
     return { ...stage, status };
   });
   const stageSummary = stages?.length > 1 ? ` · ${stages.filter(s => s.status === "Done").length}/${stages.length} stages complete` : "";
-  const summary = (run.early ? "Finished early · " : "") + status + stageSummary + (followups ? ` · ${followups} follow-up${followups === 1 ? "" : "s"}` : "") + (recovered ? ` · ${recovered} recovered` : "") + (partial ? ` · ${partial} partial` : "") + (failures ? ` · ${failures} failed` : "") + " · " + seconds(run.start) + (tokens ? " · " + tokens.toLocaleString() + " tokens reported" : "");
+  const saved = run.checkpoint ? ` · checkpoint ${run.checkpoint} · ${reused} reused` : "";
+  const summary = (run.early ? "Finished early · " : "") + status + saved + (run.checkpointError ? " · checkpoint incomplete" : "") + stageSummary + (followups ? ` · ${followups} follow-up${followups === 1 ? "" : "s"}` : "") + (recovered ? ` · ${recovered} recovered` : "") + (partial ? ` · ${partial} partial` : "") + (failures ? ` · ${failures} failed` : "") + " · " + seconds(run.start) + (tokens ? " · " + tokens.toLocaleString() + " tokens reported" : "");
   const incidents = workers.filter(w => w.retry || w.status === "Failed");
   if (incidents.length && !run.format) {
     const notes = incidents.map(w => {
@@ -845,7 +857,7 @@ function report(pi, run, question, body) {
   }
   pi.sendMessage({
     customType: "fan-answer", display: true, content: run.format ? body : question + "\n\n" + body,
-    details: { question, summary, format: run.format, filesOnly: run.filesOnly, metrics: runMetrics(run), sharing: run.sharing, stages, workers, orchestrator: run.batch ? undefined : modelId(run.model), batch: run.batch, patchReviewer: run.patchReviewer, reviewSourceCount: run.reviewSourceCount, warning: run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
+    details: { question, summary, checkpoint: run.checkpoint, format: run.format, filesOnly: run.filesOnly, metrics: runMetrics(run), sharing: run.sharing, stages, workers, orchestrator: run.batch ? undefined : modelId(run.model), batch: run.batch, patchReviewer: run.patchReviewer, reviewSourceCount: run.reviewSourceCount, warning: run.checkpointError || run.early || partial > 0 || failures > 0 || run.phase !== "Done" }
   });
 }
 
@@ -896,7 +908,7 @@ export default function(pi) {
           box.addChild(new Text(theme.bold(`Stage ${stage.number}/${details.stages.length} · ${stage.name} · ${stage.status}`) + (stage.brief ? "\nHandoff · " + singleLine(stage.brief) : ""), 0, 0));
           previousStage = w.stage;
         }
-        const meta = [w.status, w.duration, w.category, w.model, w.inputs?.length && "Files: " + w.inputs.join(", "), w.tokens && w.tokens.toLocaleString() + " tokens"].filter(Boolean).join(" · ");
+        const meta = [w.reused ? "Reused" : w.status, w.duration, w.category, w.model, w.inputs?.length && "Files: " + w.inputs.join(", "), w.tokens && w.tokens.toLocaleString() + " tokens"].filter(Boolean).join(" · ");
         const lines = [theme.bold(w.label) + "  " + meta, w.task, w.action, w.error && theme.fg("error", singleLine(w.error))];
         if (w.routeReason) lines.push("Model selection · " + (w.fromModel ? w.fromModel + " → " + w.model + " · " : "") + w.routeReason);
         if (w.queueMs !== undefined) lines.push(timingLine(w), w.context);
@@ -1028,6 +1040,20 @@ export default function(pi) {
     }
   });
 
+  pi.registerCommand("fan-clear", {
+    description: "Clear one saved batch checkpoint in this project",
+    handler: async (args, ctx) => {
+      if (current) return ctx.ui.notify("A fan-out is running.", "info");
+      let store;
+      try {
+        store = openResume(getAgentDir(), ctx.cwd, args.trim());
+        ctx.ui.notify("Cleared " + store.clear() + " saved results.", "info");
+      } catch (error) {
+        ctx.ui.notify(String(error.message ?? error), "error");
+      } finally { store?.close(); }
+    }
+  });
+
   pi.registerCommand("fan", {
     description: "Investigate a question, run independent tasks with --batch or propose a reviewed patch",
     handler: async (args, ctx) => {
@@ -1046,13 +1072,13 @@ export default function(pi) {
         question = question.slice(option.length).trimStart();
       }
       if (current) return ctx.ui.notify("A fan-out is running.", "info");
-      if (!direct && /^--(?:files-only|schema|retry-model)(?=\s|$)/.test(question))
+      if (!direct && /^--(?:files-only|schema|retry-model|resume|refresh)(?=\s|$)/.test(question))
         return ctx.ui.notify("Use /fan --batch before batch options.", "error");
       let batch;
       try { batch = direct && !reviewSource && batchPlan(question, ctx, pi, override); }
       catch (error) { return ctx.ui.notify(error.message, "error"); }
       if (direct && (!batch || flag.test(question))) {
-        return ctx.ui.notify("Usage: /fan --batch [--files-only] [--format json | --schema path] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch runs are read-only.", "error");
+        return ctx.ui.notify("Usage: /fan --batch [--files-only [--resume name [--refresh file|number]]] [--format json | --schema path] [--retry-model same|provider/id] [--file path] [shared instructions] --task [--file path] <first> --task <second> or /fan --batch --each dir/*.md <instructions>. Batch runs are read-only.", "error");
       }
       if (!question || flag.test(question)) return ctx.ui.notify("Usage: /fan [--share|--no-share] [--review-source] <request>", "info");
       const controller = new AbortController();
@@ -1063,11 +1089,12 @@ export default function(pi) {
       if (ctx.signal?.aborted) cancel();
       let unsubscribeInput;
       let timer;
-      let run;
+      let run, checkpoint;
       try {
+        if (batch?.resume) checkpoint = openResume(getAgentDir(), ctx.cwd, batch.resume);
         const config = settings(ctx);
         const model = batch ? undefined : resolveModel(ctx, config.Orchestrator);
-        run = { question, model, batch: batch ? true : undefined, filesOnly: batch?.filesOnly, localModels: config.localModels ?? [], timings: [], meter: { chars: 0, tokens: 0, usage: new Map() }, expanded: config.expanded ?? false, phase: "Planning", workers: [], start: Date.now() };
+        run = { question, model, batch: batch ? true : undefined, checkpoint: batch?.resume, filesOnly: batch?.filesOnly, localModels: config.localModels ?? [], timings: [], meter: { chars: 0, tokens: 0, usage: new Map() }, expanded: config.expanded ?? false, phase: "Planning", workers: [], start: Date.now() };
         let tui;
         ctx.ui.setWidget("pi-fan", (screen, theme) => {
           tui = screen;
@@ -1152,6 +1179,7 @@ export default function(pi) {
         tui?.requestRender();
         const results = new Array(run.workers.length);
         const sourceCache = new Map();
+        const occurrences = checkpoint && new Map();
         let queue = [];
         let next = 0;
         const followupInputs = new Map();
@@ -1265,6 +1293,28 @@ export default function(pi) {
               if (batch.filesOnly && batch.schema) input += "\n\nReturn only one JSON object matching the requested schema.";
               if (batch.filesOnly) workerContext.activeTools = [];
             }
+            let key;
+            if (checkpoint) {
+              // Duplicate tasks request independent answers. Count in dispatch order, before any await.
+              const fingerprint = resumeKey(batchInstructions(batch, worker), input, worker.model, batch.retryModel);
+              const occurrence = occurrences.get(fingerprint) ?? 0;
+              occurrences.set(fingerprint, occurrence + 1);
+              key = occurrence ? fingerprint + ":" + occurrence : fingerprint;
+              if (batch.refresh.has(worker.file ?? String(worker.number))) checkpoint.forget(key);
+              const saved = checkpoint.load(key);
+              if (saved) {
+                if (batch.format) {
+                  const data = batchObject(saved.answer);
+                  batch.schema?.validate(data);
+                  worker.data = data;
+                }
+                if (saved.fallback) worker.model = batch.retryModel;
+                worker.reused = true;
+                worker.routeReason = "Saved batch result";
+                worker.activity = "Done";
+                return { task: worker.label, answer: saved.answer };
+              }
+            }
             try {
               answer = await attempt(input);
             } catch (error) {
@@ -1346,6 +1396,14 @@ export default function(pi) {
                 worker.retry.started = true;
                 answer = await attempt(overflow ? guidance : JSON.stringify({ request: question, assignment: worker.task,
                   followup: followupInput, readEvidence: readEvidence(), previousToolEvidence: error.repeatedCall, recoveryInstructions: guidance }));
+              }
+            }
+            if (checkpoint && !signal.aborted && !run.early) {
+              try {
+                checkpoint.save(key, answer, Boolean(worker.fromModel));
+              } catch (error) {
+                if (!run.checkpointError) ctx.ui.notify("Could not save batch result: " + error.message, "warning");
+                run.checkpointError = true;
               }
             }
             if (worker.retry?.started) worker.retry.succeeded = true;
@@ -1610,6 +1668,7 @@ export default function(pi) {
         if (run) report(pi, run, question, reason);
         else ctx.ui.notify(reason, "error");
       } finally {
+        checkpoint?.close();
         unsubscribeInput?.();
         clearInterval(timer);
         ctx.signal?.removeEventListener("abort", cancel);

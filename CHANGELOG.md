@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.9.0]
+
+- Added opt-in `--resume name` for attached-file batches, `--refresh` for individual assignments and `/fan-clear name` to remove saved answers for the current project.
+- Checkpoints store unencrypted answers under the Pi profile. Existing defaults are unchanged. See the [resume and incremental processing benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.9.0/docs/benchmarks/batch-resume.md).
+
 ## [0.8.1]
 
 - Remind workers to return a JSON object after the attached text when a batch uses both `--files-only` and `--schema`. This adds no extra model call. See the [benchmark results](https://github.com/pdalinis/pi-fan/blob/v0.8.1/docs/benchmarks/adaptive-review.md).

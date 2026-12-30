@@ -4,12 +4,14 @@ import json
 import os
 from pathlib import Path
 import queue
+import sqlite3
 import subprocess
 import tarfile
 import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -461,7 +463,7 @@ class PackageTest(unittest.TestCase):
             with tarfile.open(archive) as package:
                 self.assertEqual(set(package.getnames()), {
                     "package/" + name for name in
-                    ("index.js", "patches.js", "batch-schema.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
+                    ("index.js", "patches.js", "batch-schema.js", "batch-resume.js", "package.json", "LICENSE", "CHANGELOG.md", "README.md", "docs/images/fan-dashboard.png")
                 })
                 (work / "package").mkdir()
                 for member in package.getmembers():
@@ -530,6 +532,8 @@ class PackageTest(unittest.TestCase):
                 if no_read:
                     rpc("get_commands")
                     before = rpc("get_messages")["messages"]
+                    rpc("prompt", message='/fan --batch --resume csv --format json --files-only --file "shared file.md" --each "new files/*.csv" Extract value restricted')
+                    self.assertEqual(rpc("get_messages")["messages"], before)
                     rpc("prompt", message="/fan --batch --schema private.txt --task A --task B")
                     self.assertEqual(rpc("get_messages")["messages"], before)
                     for prefix in ("/fan --batch", "/fan --batch --files-only"):
@@ -671,6 +675,81 @@ class PackageTest(unittest.TestCase):
                     if "writer" in option:
                         self.assertEqual(details["workers"][1]["model"],"fixture/writer")
                     self.assertEqual(rows[0]["inputs"],["shared file.md"])
+                # Successful assignments persist independently. Invalid or missing inputs cannot hit.
+                store = Path(env["PI_CODING_AGENT_DIR"]) / "pi-fan/checkpoints/batches.sqlite"
+                self.assertFalse(store.exists())
+                self.assertIn("fan-clear", commands)
+
+                def check_saved(message, calls, reused):
+                    rpc("prompt", message=message)
+                    result = rpc("get_messages")["messages"][-1]
+                    details = result["details"]
+                    self.assertEqual(sum(m["calls"] for m in details["metrics"]["models"]), calls)
+                    self.assertEqual([i for i,w in enumerate(details["workers"]) if w.get("reused")], reused)
+                    if reused:
+                        self.assertIn(f"{len(reused)} reused", details["summary"])
+                    return result
+
+                recovery = prefix+'--resume saved --retry-model fixture/writer --task Good output --task Bad JSON'
+                cold = check_saved(recovery,3,[])
+                self.assertTrue(store.exists())
+                self.assertEqual(cold["details"]["checkpoint"],"saved")
+                self.assertIn("checkpoint saved · 0 reused",cold["details"]["summary"])
+                hit = check_saved(recovery,0,[0,1])
+                self.assertEqual(hit["content"],cold["content"])
+                self.assertEqual(hit["details"]["workers"][1]["model"],"fixture/writer")
+                self.assertIsNone(hit["details"]["workers"][1].get("retry"))
+                check_saved(recovery.replace("--resume saved","--resume saved --refresh 2"),2,[0])
+                check_saved(recovery,0,[0,1])
+                # Storage failures must preserve the live answer and never imply it was saved.
+                with closing(sqlite3.connect(store)) as db:
+                    db.execute("CREATE TRIGGER write_failure BEFORE INSERT ON results "
+                               "BEGIN SELECT RAISE(FAIL, 'simulated write failure'); END")
+                    db.commit()
+                    blocked = check_saved(recovery.replace("saved","blocked"),3,[])
+                    self.assertTrue(blocked["details"]["warning"])
+                    self.assertIn("checkpoint incomplete",blocked["details"]["summary"])
+                    self.assertEqual(blocked["content"],cold["content"])
+                    db.execute("DROP TRIGGER write_failure")
+                    db.commit()
+                check_saved(recovery.replace("saved","blocked"),3,[])
+                check_saved(recovery.replace("--resume saved ",""),3,[])
+                changed = recovery.replace("Bad JSON","Persistent")
+                check_saved(changed,2,[0])
+                self.assertTrue(check_saved(changed,2,[0])["details"]["warning"])
+                check_saved(recovery.replace("--retry-model fixture/writer ",""),2,[])
+                check_saved(recovery.replace("saved","another"),3,[])
+                rpc("prompt",message="/fan-clear saved")
+                check_saved(recovery,3,[])
+                check_saved(recovery.replace("saved","another"),0,[0,1])
+
+                # Both a new contract and shared evidence invalidate every affected answer.
+                (work / "score schema.json").write_text(json.dumps({**contract,"additionalProperties":True}))
+                check_saved(recovery,3,[])
+                (work / "shared file.md").write_text("shared evidence revised")
+                check_saved(recovery,3,[])
+                (work / "shared file.md").unlink()
+                missing = check_saved(recovery,0,[])
+                self.assertTrue(all(row["error"] for row in json.loads(missing["content"])))
+                (work / "shared file.md").write_text("shared evidence")
+                (work / "score schema.json").write_text(json.dumps(contract))
+                text_run='/fan --batch --files-only --resume saved --file "shared file.md" --task Files only A --task Files only B'
+                first = check_saved(text_run,2,[])
+                self.assertEqual(first["content"],check_saved(text_run,0,[0,1])["content"])
+                check_saved(text_run.replace("only B","only C"),1,[0])
+                repeated = text_run.replace("only B","only A")
+                check_saved(repeated,1,[0])
+                check_saved(repeated,0,[0,1])
+
+                each = '/fan --batch --resume csv --format json --files-only --file "shared file.md" --each "new files/*.csv" Extract value restricted'
+                csv = check_saved(each,1,[])
+                check_saved(each.replace("--resume csv",'--resume csv --refresh "new files/a.csv"'),1,[])
+                (folder / "b.csv").write_text("b")
+                failed = check_saved(each,1,[0])
+                self.assertTrue(failed["details"]["warning"])
+                check_saved(each,1,[0])
+                (folder / "b.csv").unlink()
+                self.assertEqual(check_saved(each,0,[0])["content"],csv["content"])
                 long_task = "Long " + "x"*100
                 rpc("prompt", message=f"/fan --batch --task {long_task} --task Gamma")
                 response = rpc("get_messages")["messages"][-1]
@@ -686,7 +765,16 @@ class PackageTest(unittest.TestCase):
                 rpc("prompt", message="/fan-workers 3")
                 rpc("prompt", message="/fan-parallel 2")
                 rpc("prompt", message="/fan-models", selections=["docs · Worker default", "fixture/writer", "Done"])
-                for invalid in ("--batch --schema missing.json --task A --task B",
+                for invalid in ("--batch --resume job --each *.txt Read",
+                                '--batch --files-only --refresh 1 --each "new files/*.csv" Read',
+                                '--batch --files-only --resume x --refresh absent --each "new files/*.csv" Read',
+                                '--batch --files-only --resume x --refresh 3 --file private.txt --task A --task B',
+                                "--batch --files-only --resume ../bad --each *.txt Read",
+                                "--batch --files-only --resume a --resume b --each *.txt Read",
+                                "--batch --files-only --each *.txt Read --resume late",
+                                "--batch --task --resume job A --task B",
+                                "--resume job",
+                                "--batch --schema missing.json --task A --task B",
                                 "--batch --schema private.txt --task A --task B",
                                 '--batch --schema "score schema.json" --each *.json Read',
                                 "--batch --retry-model same --task A --task B",

@@ -1,5 +1,7 @@
 # Research beyond codebases
 
+[Batch resume measurements](../docs/benchmarks/batch-resume.md) cover file edits, interruptions and changing models. Run `python3 -B benchmark/analyze_resume.py` to verify the archived results offline.
+
 [Adaptive review](../docs/benchmarks/adaptive-review.md) compares routing, selective second passes and format reminders on public source files, manifests and documentation. Run `python3 -B benchmark/analyze_adaptive.py` for offline scoring.
 
 [Structured batch results](../docs/benchmarks/structured-routing.md) compare schema validation, retries and worker selection. Run `python3 -B benchmark/analyze_route_study.py` to score the saved responses offline.

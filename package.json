@@ -1,6 +1,6 @@
 {
   "name": "@pdalinis/pi-fan",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Run independent tasks in parallel, investigate codebases and prepare reviewed patches in Pi with configurable worker models and a live terminal dashboard.",
   "license": "MIT",
   "publishConfig": { "access": "public" },
@@ -13,7 +13,7 @@
     "node": ">=22.19.0"
   },
   "keywords": ["pi-package", "pi-extension", "pi-coding-agent", "subagents", "parallel-agents", "local-llm", "codebase-research", "terminal-ui"],
-  "files": ["index.js", "patches.js", "batch-schema.js", "README.md", "CHANGELOG.md", "LICENSE", "docs/images/fan-dashboard.png"],
+  "files": ["index.js", "patches.js", "batch-schema.js", "batch-resume.js", "README.md", "CHANGELOG.md", "LICENSE", "docs/images/fan-dashboard.png"],
   "scripts": {
     "test": "node --check index.js && node --test test/*.test.js && python3 -m unittest discover -s test"
   },

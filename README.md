@@ -28,7 +28,7 @@ By default, Pi chooses the number of assignments, runs up to three workers at on
 <summary>Install from GitHub or a local checkout</summary>
 
 ```sh
-pi install git:github.com/pdalinis/pi-fan@v0.8.1
+pi install git:github.com/pdalinis/pi-fan@v0.9.0
 ```
 
 For a pinned GitHub installation, run the install command above to change versions. For an unpinned npm installation, run `pi update npm:@pdalinis/pi-fan`. Run `/reload` in an existing session.
@@ -37,17 +37,17 @@ To load a local checkout, run `pi --no-extensions -e ./index.js` from its root.
 
 </details>
 
-## What's new in v0.8.1
+## What's new in v0.9.0
 
-When you combine `--files-only` with [`--schema`](#validate-structured-answers-and-retry-individual-failures), pi-fan reminds each worker to return JSON after the attached text. This adds no model calls.
+[Resume a batch](#resume-or-update-a-batch) after an interruption or rerun it after editing files. Add `--resume` and a name to a `--files-only` batch, then repeat the command to reuse matching answers.
 
 ```text
-/fan --batch --files-only --each "receipts/*.txt" --schema schemas/receipt.json Extract receipt_id, amount_cents and paid. Preserve leading zeros. Use null when unknown.
+/fan --batch --files-only --resume invoices --each "invoices/*.txt" --format json Extract vendor and amount.
 ```
 
-In a 48-file comparison, Sonnet's invalid responses fell from 34 to zero. Nano returned valid responses in both runs. Verify the facts separately, even when an answer passes validation.
+Use `--refresh "invoices/april.txt"` before the instructions to redo one file. Run `/fan-clear invoices` to remove this project's saved versions. Checkpoints store answers unencrypted under your Pi profile. Persistence is off by default.
 
-[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.8.1) · [Nano and Sonnet benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.8.1/docs/benchmarks/adaptive-review.md)
+[Release notes](https://github.com/pdalinis/pi-fan/releases/tag/v0.9.0) · [Resume benchmarks](https://github.com/pdalinis/pi-fan/blob/v0.9.0/docs/benchmarks/batch-resume.md)
 
 ## Choosing models
 
@@ -71,6 +71,7 @@ The hosted comparisons used three parallel slots and six runs per pairing. See [
 | --- | --- |
 | `/fan <request>` | Ask a question for findings, or request an implementation for a reviewed diff. |
 | `/fan --batch [shared instructions] --task <first> --task <second>` | Run independent read-only assignments and return labeled answers directly. |
+| `/fan-clear <name>` | Clear one [saved batch](#resume-or-update-a-batch) in this project. |
 | `/fan-sharing [auto\|always\|never]` | Show or save the worker sharing preference for this Pi profile. |
 | `/fan --no-share <request>` | Disable worker sharing for this run. |
 | `/fan --share <request>` | Let workers in the same stage share assignments and short findings for this run. |
@@ -133,6 +134,23 @@ When each assignment has all its evidence up front, add `--files-only` before th
 ```
 
 Pi must have the read tool enabled to load attachments. Pi-fan gives each worker its instructions and attached text without lookup tools or the team board. This overrides saved sharing for one run. Explicit `--share` is incompatible. For a list of `--task` assignments, every task needs a shared or individual file. Workers still send attachments to their configured provider and can produce unsupported answers. Leave this option out if they need to check other files.
+
+#### Resume or update a batch
+
+Add `--resume` and a name to a `--files-only` batch. Run the same command after interruption or after editing files.
+
+```text
+/fan --batch --files-only --resume receipts --each "receipts/*.txt" --format json Extract vendor and receipt_id as strings.
+```
+
+Each successful answer is saved immediately. Pi-fan checks current file access and contents before reuse. A matching answer requires no model call. The summary shows the number reused and the JSON array keeps its usual shape and order. Missing, failed and unfinished assignments have no new saved answer. An in-flight request may already have incurred a charge when interrupted.
+
+- New, renamed or edited files run again. Removed files disappear from the results. Shared file changes affect all assignments that receive them. The worker instructions, schema, resolved model configuration and retry choice also participate in matching. Returning to a previous combination can reuse its answer.
+- Use `--refresh "receipts/april.txt"` before the instructions to discard the matching saved answer and rerun that file. With explicit `--task` assignments use a one-based task number such as `--refresh 2`. Repeat the option for multiple targets. Leave it out on the next run. Review results before relying on them. A saved answer may be factually wrong, and a provider may change behind an unchanged model ID.
+- Use `/fan-clear receipts` to delete all saved versions for that name in the current project. Names are case-sensitive, start with a letter or digit and allow up to 64 ASCII letters, digits, underscores and hyphens. Stop other sessions using the same checkpoint first.
+- **Storage is opt-in.** Answers can include sensitive material. They persist unencrypted in `~/.pi/agent/pi-fan/checkpoints/batches.sqlite` by default, scoped to the Pi profile, real project directory and name. The database stores hashes of requests and the answers, which may quote attachments. Clearing a checkpoint leaves Pi conversation history intact. Batches without `--resume` skip this storage.
+
+Only attached-file batches support resume. Workers with lookup tools or a shared board can see changes outside these inputs.
 
 #### Validate structured answers and retry individual failures
 
